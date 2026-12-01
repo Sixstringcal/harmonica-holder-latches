@@ -1,0 +1,100 @@
+// Simplified Parametric Configuration Model for Harmonica Holder Latch Studio
+// Only 3 caliper measurements for Single Flat Bar (A, B, C) or 4 for Forked Clevis (+ D), plus Angle!
+
+data class LatchParams(
+    val holderStyle: String = "forked",      // "single" | "forked"
+    val latchStyle: String = "hd_auto",      // "hd_auto" | "flip_gate"
+    val side: String = "right",              // "right" | "left"
+    val boltDia: Double = 4.8,               // A: pivot bolt thread diameter (mm)
+    val wireDia: Double = 4.2,               // B: bare round neck wire diameter (mm)
+    val armHeight: Double = 12.0,            // C: flat harmonica arm vertical width (mm)
+    val forkTotalThick: Double = 8.4,        // D: outer-to-outer fork width (mm, Forked Clevis only)
+    val overallAcuteAngle: Double = 71.0,    // Overall acute angle where neck loop & arm lines meet (deg)
+    val wireBendAngle: Double = 54.0,        // Neck wire bend angle near hinge (deg)
+)
+
+data class MeshStats(
+    val triangleCount: Int,
+    val sizeX: Double,
+    val sizeY: Double,
+    val sizeZ: Double,
+    val volumeCm3: Double,
+    val plaGrams: Double,
+    val watertight: Boolean,
+    val openEdges: Int,
+    val hingeAngleDeg: Double,
+    val warnings: List<String>,
+)
+
+data class GeneratedMesh(
+    val triangles: Any,
+    val stats: MeshStats,
+)
+
+fun computeHingeAngle(p: LatchParams): Double {
+    val raw = p.overallAcuteAngle + p.wireBendAngle
+    if (raw < 85.0) { return 85.0 }
+    if (raw > 160.0) { return 160.0 }
+    return raw
+}
+
+fun computedForkTabThick(p: LatchParams): Double {
+    val raw = (p.forkTotalThick - p.wireDia) * 0.5
+    if (raw < 1.2) { return 1.2 }
+    if (raw > 2.8) { return 2.8 }
+    return raw
+}
+
+fun presetSingleBar(): LatchParams {
+    return LatchParams(
+        holderStyle = "single",
+        latchStyle = "hd_auto",
+        side = "right",
+        boltDia = 5.0,
+        wireDia = 4.3,
+        armHeight = 12.0,
+        forkTotalThick = 8.2,
+        overallAcuteAngle = 71.0,
+        wireBendAngle = 44.0,
+    )
+}
+
+fun presetForkedClevis(): LatchParams {
+    return LatchParams(
+        holderStyle = "forked",
+        latchStyle = "hd_auto",
+        side = "right",
+        boltDia = 4.8,
+        wireDia = 4.2,
+        armHeight = 12.0,
+        forkTotalThick = 8.4,
+        overallAcuteAngle = 71.0,
+        wireBendAngle = 54.0,
+    )
+}
+
+fun buildStlFilename(p: LatchParams): String {
+    val styleTag = if (p.latchStyle == "flip_gate") "FlipGate" else "AutoLatch"
+    val holderTag = if (p.holderStyle == "forked") "Forked" else "SingleBar"
+    val sideTag = if (p.side == "left") "Left" else "Right"
+    val deg = Math.round(computeHingeAngle(p))
+    val boltTag = "M" + Math.round(p.boltDia)
+    return "Harmonica_${styleTag}_${holderTag}_${deg}deg_${sideTag}_${boltTag}.stl"
+}
+
+// Explicit field updater (works around Jalvin data-class copy() dropping named-arg labels)
+fun updateParamField(p: LatchParams, key: String, sVal: String, nVal: Double): LatchParams {
+    val holderStyle = if (key == "holderStyle") sVal else p.holderStyle
+    val latchStyle = if (key == "latchStyle") sVal else p.latchStyle
+    val side = if (key == "side") sVal else p.side
+    val boltDia = if (key == "boltDia") nVal else p.boltDia
+    val wireDia = if (key == "wireDia") nVal else p.wireDia
+    val armHeight = if (key == "armHeight") nVal else p.armHeight
+    val forkTotalThick = if (key == "forkTotalThick") nVal else p.forkTotalThick
+    val overallAcuteAngle = if (key == "overallAcuteAngle") nVal else p.overallAcuteAngle
+    val wireBendAngle = if (key == "wireBendAngle") nVal else p.wireBendAngle
+    return LatchParams(
+        holderStyle, latchStyle, side, boltDia, wireDia,
+        armHeight, forkTotalThick, overallAcuteAngle, wireBendAngle
+    )
+}

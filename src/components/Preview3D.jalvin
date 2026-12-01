@@ -1,0 +1,274 @@
+// Live 3D STL Mesh Preview Component written in Jalvin (@jalvin/ui.Canvas)
+
+import @jalvin/runtime.*
+import @jalvin/ui.Column
+import @jalvin/ui.Row
+import @jalvin/ui.Text
+import @jalvin/ui.Button
+import @jalvin/ui.Card
+import @jalvin/ui.Canvas
+import @jalvin/ui.Modifier
+import @jalvin/ui.TextStyle
+import src.models.LatchConfig.LatchParams
+import src.models.LatchConfig.GeneratedMesh
+import src.models.LatchConfig.computeHingeAngle
+import src.models.LatchConfig.computedForkTabThick
+
+val D2R: Double = 3.141592653589793 / 180.0
+
+fun proj3D(
+    px: Double, py: Double, pz: Double,
+    cx: Double, cy: Double, cz: Double,
+    cyw: Double, syw: Double, cp: Double, sp: Double,
+    scale: Double, w: Double, h: Double,
+): Any {
+    val x = px - cx
+    val y = py - cy
+    val z = pz - cz
+    val rx = x * cyw - y * syw
+    val ry = x * syw + y * cyw
+    val outY = ry * sp + z * cp
+    val depth = ry * cp - z * sp
+    return listOf(w * 0.5 + rx * scale, h * 0.52 - outY * scale, depth)
+}
+
+fun renderMesh3D(
+    ctx: Any,
+    mesh: GeneratedMesh,
+    params: LatchParams,
+    yaw: Double,
+    pitch: Double,
+    zoom: Double,
+    showOverlay: Boolean,
+) {
+    val w = 620.0
+    val h = 340.0
+    ctx.fillStyle = "#0b1220"
+    ctx.fillRect(0, 0, w, h)
+
+    val tris: Any = mesh.triangles
+    if (tris.length == 0) {
+        return
+    }
+
+    var minX = 99999.0
+    var maxX = -99999.0
+    var minY = 99999.0
+    var maxY = -99999.0
+    var minZ = 99999.0
+    var maxZ = -99999.0
+    var i: Int = 0
+    while (i < tris.length) {
+        val t = tris[i]
+        var k: Int = 0
+        while (k < 3) {
+            val pt = t[k]
+            if (pt[0] < minX) { minX = pt[0] }
+            if (pt[0] > maxX) { maxX = pt[0] }
+            if (pt[1] < minY) { minY = pt[1] }
+            if (pt[1] > maxY) { maxY = pt[1] }
+            if (pt[2] < minZ) { minZ = pt[2] }
+            if (pt[2] > maxZ) { maxZ = pt[2] }
+            k = k + 1
+        }
+        i = i + 1
+    }
+
+    val cx = 0.5 * (minX + maxX)
+    val cy = 0.5 * (minY + maxY)
+    val cz = 0.5 * (minZ + maxZ)
+    val span = Math.max(maxX - minX, Math.max(maxY - minY, 40.0))
+    val scale = (230.0 / span) * zoom
+
+    val cyw = Math.cos(yaw)
+    val syw = Math.sin(yaw)
+    val cp = Math.cos(pitch)
+    val sp = Math.sin(pitch)
+
+    val drawList: Any = mutableListOf()
+    val lx = -0.35
+    val ly = 0.45
+    val lz = 0.82
+
+    i = 0
+    while (i < tris.length) {
+        val t = tris[i]
+        val q0 = proj3D(t[0][0], t[0][1], t[0][2], cx, cy, cz, cyw, syw, cp, sp, scale, w, h)
+        val q1 = proj3D(t[1][0], t[1][1], t[1][2], cx, cy, cz, cyw, syw, cp, sp, scale, w, h)
+        val q2 = proj3D(t[2][0], t[2][1], t[2][2], cx, cy, cz, cyw, syw, cp, sp, scale, w, h)
+        val area = (q1[0] - q0[0]) * (q2[1] - q0[1]) - (q1[1] - q0[1]) * (q2[0] - q0[0])
+        if (area <= 0.0) {
+            val n = t[3]
+            val dot = Math.max(0.0, n[0] * lx + n[1] * ly + n[2] * lz)
+            val shade = 0.36 + 0.64 * dot
+            val avgZ = (t[0][2] + t[1][2] + t[2][2]) / 3.0
+            val r = Math.round((if (avgZ > 6.5) 88.0 else 59.0) * shade)
+            val g = Math.round((if (avgZ > 6.5) 166.0 else 130.0) * shade)
+            val b = Math.round((if (avgZ > 6.5) 255.0 else 246.0) * shade)
+            val depth = (q0[2] + q1[2] + q2[2]) / 3.0
+            drawList.push(listOf(depth, q0, q1, q2, "rgb(${r},${g},${b})"))
+        }
+        i = i + 1
+    }
+
+    drawList.sort((a: Any, b: Any) => b[0] - a[0])
+
+    ctx.lineWidth = 0.35
+    i = 0
+    while (i < drawList.length) {
+        val f = drawList[i]
+        val q0 = f[1]
+        val q1 = f[2]
+        val q2 = f[3]
+        ctx.fillStyle = f[4]
+        ctx.strokeStyle = "rgba(15,23,42,0.22)"
+        ctx.beginPath()
+        ctx.moveTo(q0[0], q0[1])
+        ctx.lineTo(q1[0], q1[1])
+        ctx.lineTo(q2[0], q2[1])
+        ctx.closePath()
+        ctx.fill()
+        ctx.stroke()
+        i = i + 1
+    }
+
+    if (showOverlay) {
+        val signY = if (params.side == "left") -1.0 else 1.0
+        val hingeRad = computeHingeAngle(params) * D2R
+        val isForked = params.holderStyle == "forked"
+        val zWire = if (isForked) (3.4 + params.forkTotalThick * 0.5) else 4.8
+
+        val p0w = proj3D(0.0, 0.0, zWire, cx, cy, cz, cyw, syw, cp, sp, scale, w, h)
+        val p1w = proj3D(34.0, 0.0, zWire, cx, cy, cz, cyw, syw, cp, sp, scale, w, h)
+        ctx.strokeStyle = "#f59e0b"
+        ctx.lineWidth = 3.4
+        ctx.setLineDash(listOf(6, 4))
+        ctx.beginPath()
+        ctx.moveTo(p0w[0], p0w[1])
+        ctx.lineTo(p1w[0], p1w[1])
+        ctx.stroke()
+
+        val ax = 44.0 * Math.cos(hingeRad)
+        val ay = 44.0 * Math.sin(hingeRad) * signY
+        if (isForked) {
+            val tabT = computedForkTabThick(params)
+            val zOuter = 3.2 + tabT * 0.5
+            val zInner = 3.2 + params.forkTotalThick - tabT * 0.5
+            val p0o = proj3D(0.0, 0.0, zOuter, cx, cy, cz, cyw, syw, cp, sp, scale, w, h)
+            val p1o = proj3D(ax, ay, zOuter, cx, cy, cz, cyw, syw, cp, sp, scale, w, h)
+            val p0i = proj3D(0.0, 0.0, zInner, cx, cy, cz, cyw, syw, cp, sp, scale, w, h)
+            val p1i = proj3D(ax, ay, zInner, cx, cy, cz, cyw, syw, cp, sp, scale, w, h)
+            ctx.strokeStyle = "#22c55e"
+            ctx.lineWidth = 3.0
+            ctx.beginPath(); ctx.moveTo(p0o[0], p0o[1]); ctx.lineTo(p1o[0], p1o[1]); ctx.stroke()
+            ctx.strokeStyle = "#4ade80"
+            ctx.lineWidth = 3.0
+            ctx.beginPath(); ctx.moveTo(p0i[0], p0i[1]); ctx.lineTo(p1i[0], p1i[1]); ctx.stroke()
+            ctx.setLineDash(listOf())
+            ctx.font = "700 11px system-ui, sans-serif"
+            ctx.fillStyle = "#4ade80"
+            ctx.fillText("2-Tab Fork (" + Math.round(computeHingeAngle(params)) + "°)", p1i[0] - 42, p1i[1] - 8)
+        } else {
+            val zArm = 6.8
+            val p0a = proj3D(0.0, 0.0, zArm, cx, cy, cz, cyw, syw, cp, sp, scale, w, h)
+            val p1a = proj3D(ax, ay, zArm, cx, cy, cz, cyw, syw, cp, sp, scale, w, h)
+            ctx.strokeStyle = "#22c55e"
+            ctx.lineWidth = 3.5
+            ctx.beginPath(); ctx.moveTo(p0a[0], p0a[1]); ctx.lineTo(p1a[0], p1a[1]); ctx.stroke()
+            ctx.setLineDash(listOf())
+            ctx.font = "700 11px system-ui, sans-serif"
+            ctx.fillStyle = "#4ade80"
+            ctx.fillText("Single Arm (" + Math.round(computeHingeAngle(params)) + "°)", p1a[0] - 42, p1a[1] - 8)
+        }
+
+        ctx.font = "700 11px system-ui, sans-serif"
+        ctx.fillStyle = "#fbbf24"
+        ctx.fillText("Neck wire (0°)", p1w[0] - 32, p1w[1] - 8)
+    }
+
+    ctx.fillStyle = "#94a3b8"
+    ctx.font = "600 11px ui-monospace, monospace"
+    ctx.fillText("${mesh.stats.sizeX} x ${mesh.stats.sizeY} x ${mesh.stats.sizeZ} mm  |  ${mesh.stats.triangleCount} tris", 12, 20)
+    val modeBadge = if (params.holderStyle == "forked") "Forked Z-stack: stepped channel (${mesh.stats.sizeZ}mm)" else "Single-bar Z-stack: flush channel (${mesh.stats.sizeZ}mm)"
+    ctx.fillStyle = if (params.holderStyle == "forked") "#f472b6" else "#38bdf8"
+    ctx.fillText(modeBadge, 12, 36)
+}
+
+component fun Preview3DPanel(
+    mesh: GeneratedMesh,
+    params: LatchParams,
+) {
+    val yaw: Any = rememberMutableStateOf(-0.62)
+    val pitch: Any = rememberMutableStateOf(0.74)
+    val zoom: Any = rememberMutableStateOf(1.0)
+    val showOverlay: Any = rememberMutableStateOf(true)
+
+    return Card(
+        outlined = true,
+        modifier = Modifier.fillMaxWidth().background("#111827").border("1px solid #1f2937").borderRadius(14).padding(16),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth(), spacing = 10) {
+            Row(modifier = Modifier.fillMaxWidth(), spacing = 8, verticalAlignment = "center", horizontalArrangement = "spaceBetween", wrap = true) {
+                Text(text = "Live 3D STL Mesh Preview", style = TextStyle.titleMedium, color = "#f8fafc")
+                Row(spacing = 6, wrap = true) {
+                    Button(
+                        text = "3D Iso",
+                        onClick = {
+                            yaw.value = -0.62
+                            pitch.value = 0.74
+                        },
+                        modifier = Modifier.padding("4px 10px").borderRadius(6).background("#1e293b").color("#e2e8f0").border("1px solid #334155"),
+                    )
+                    Button(
+                        text = "Top",
+                        onClick = {
+                            yaw.value = 0.0
+                            pitch.value = 1.56
+                        },
+                        modifier = Modifier.padding("4px 10px").borderRadius(6).background("#1e293b").color("#e2e8f0").border("1px solid #334155"),
+                    )
+                    Button(
+                        text = "Z-Stack Side",
+                        onClick = {
+                            yaw.value = -0.18
+                            pitch.value = 0.22
+                        },
+                        modifier = Modifier.padding("4px 10px").borderRadius(6).background("#1e293b").color("#e2e8f0").border("1px solid #334155"),
+                    )
+                    Button(
+                        text = "Ramp Side",
+                        onClick = {
+                            yaw.value = -2.25
+                            pitch.value = 0.28
+                        },
+                        modifier = Modifier.padding("4px 10px").borderRadius(6).background("#1e293b").color("#e2e8f0").border("1px solid #334155"),
+                    )
+                    Button(
+                        text = "⟲",
+                        onClick = { yaw.value = yaw.value - 0.35 },
+                        modifier = Modifier.padding("4px 9px").borderRadius(6).background("#1e293b").color("#e2e8f0").border("1px solid #334155"),
+                    )
+                    Button(
+                        text = "⟳",
+                        onClick = { yaw.value = yaw.value + 0.35 },
+                        modifier = Modifier.padding("4px 9px").borderRadius(6).background("#1e293b").color("#e2e8f0").border("1px solid #334155"),
+                    )
+                    Button(
+                        text = if (showOverlay.value) "Overlay: ON" else "Overlay: OFF",
+                        onClick = { showOverlay.value = !showOverlay.value },
+                        modifier = Modifier.padding("4px 10px").borderRadius(6).background(if (showOverlay.value) "#065f46" else "#1e293b").color("#f8fafc").border("1px solid #334155"),
+                    )
+                }
+            }
+
+            Canvas(
+                width = 620,
+                height = 340,
+                modifier = Modifier.fillMaxWidth().borderRadius(10).border("1px solid #1e293b"),
+                draw = (ctx, canvas) => {
+                    renderMesh3D(ctx, mesh, params, yaw.value, pitch.value, zoom.value, showOverlay.value)
+                },
+            )
+        }
+    }
+}

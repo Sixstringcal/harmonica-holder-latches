@@ -1,0 +1,1027 @@
+// Watertight 2.5D Manifold STL Generator written in pure Jalvin
+// Supports Single-Bar & Forked-Clevis harmonica holders, Heavy-Duty Auto-Latch,
+// Chunky Flip-Gate Lock (zero thin springs), and 5-minute Fit-Check Gauge.
+
+import @jalvin/runtime.*
+import src.models.LatchConfig.LatchParams
+import src.models.LatchConfig.MeshStats
+import src.models.LatchConfig.GeneratedMesh
+import src.models.LatchConfig.computeHingeAngle
+import src.models.LatchConfig.computedForkTabThick
+import src.services.stlBinary.downloadBinaryStl
+
+val DEG_TO_RAD: Double = 3.141592653589793 / 180.0
+val RAD_TO_DEG: Double = 180.0 / 3.141592653589793
+
+fun clampNum(v: Double, lo: Double, hi: Double): Double {
+    if (v < lo) { return lo }
+    if (v > hi) { return hi }
+    return v
+}
+
+fun polarPt(r: Double, deg: Double): Any {
+    val rad = deg * DEG_TO_RAD
+    return listOf(r * Math.cos(rad), r * Math.sin(rad))
+}
+
+fun subdivideAngles(keyAngles: Any, maxStep: Double): Any {
+    val normMap: Any = mutableMapOf()
+    val uniq: Any = mutableListOf()
+    var k: Int = 0
+    while (k < keyAngles.length) {
+        var a: Double = keyAngles[k] % 360.0
+        if (a < 0.0) { a = a + 360.0 }
+        val key = "" + Math.round(a * 10000.0)
+        if (!normMap.has(key)) {
+            normMap.set(key, true)
+            uniq.push(Math.round(a * 10000.0) / 10000.0)
+        }
+        k = k + 1
+    }
+    uniq.sort((a: Double, b: Double) => a - b)
+
+    val out: Any = mutableListOf()
+    val n: Int = uniq.length
+    var i: Int = 0
+    while (i < n) {
+        val a0: Double = uniq[i]
+        val a1: Double = uniq[(i + 1) % n]
+        var span: Double = (a1 - a0) % 360.0
+        if (span < 0.0) { span = span + 360.0 }
+        if (span > 0.00001) {
+            var steps: Int = Math.ceil(span / maxStep)
+            if (steps < 1) { steps = 1 }
+            var s: Int = 0
+            while (s < steps) {
+                out.push((a0 + span * s / steps) % 360.0)
+                s = s + 1
+            }
+        }
+        i = i + 1
+    }
+    return out
+}
+
+fun recordVertexZ(zsAt: Any, v: Int, z: Double) {
+    val k = "" + v
+    if (!zsAt.has(k)) {
+        val initMap: Any = mutableMapOf()
+        initMap.set("0", 0.0)
+        zsAt.set(k, initMap)
+    }
+    val sub: Any = zsAt.get(k)
+    val zr = Math.round(z * 100000.0) / 100000.0
+    sub.set("" + Math.round(zr * 100000.0), zr)
+}
+
+fun recordDirectedEdge(edgeUses: Any, edgeKeys: Any, a: Int, b: Int, rid: String, za: Double, zb: Double) {
+    val ek = "${a}_${b}"
+    if (!edgeUses.has(ek)) {
+        edgeUses.set(ek, listOf(a, b, rid, za, zb))
+        edgeKeys.push(ek)
+    }
+}
+
+fun getZChain(zsSorted: Any, v: Int, zlo: Double, zhi: Double): Any {
+    val all: Any = zsSorted.get("" + v)
+    val chain: Any = mutableListOf()
+    var ci: Int = 0
+    while (ci < all.length) {
+        val zv: Double = all[ci]
+        if (zv >= zlo - 0.00001 && zv <= zhi + 0.00001) {
+            chain.push(zv)
+        }
+        ci = ci + 1
+    }
+    if (chain.length == 0 || Math.abs(chain[0] - zlo) > 0.00002) {
+        chain.unshift(zlo)
+    }
+    if (Math.abs(chain[chain.length - 1] - zhi) > 0.00002) {
+        chain.push(zhi)
+    }
+    return chain
+}
+
+fun emitWallTris(tris: Any, pts: Any, zsSorted: Any, a: Int, b: Int, zaLo: Double, zaHi: Double, zbLo: Double, zbHi: Double) {
+    val xa: Double = pts[a][0]
+    val ya: Double = pts[a][1]
+    val xb: Double = pts[b][0]
+    val yb: Double = pts[b][1]
+    val zaChain = getZChain(zsSorted, a, zaLo, zaHi)
+    val zbChain = getZChain(zsSorted, b, zbLo, zbHi)
+
+    val poly: Any = mutableListOf()
+    var j: Int = 0
+    while (j < zbChain.length) {
+        poly.push(listOf(xb, yb, zbChain[j]))
+        j = j + 1
+    }
+    j = zaChain.length - 1
+    while (j >= 0) {
+        poly.push(listOf(xa, ya, zaChain[j]))
+        j = j - 1
+    }
+
+    val clean: Any = mutableListOf()
+    j = 0
+    while (j < poly.length) {
+        val p = poly[j]
+        if (clean.length == 0) {
+            clean.push(p)
+        } else {
+            val prev = clean[clean.length - 1]
+            val d = Math.abs(p[0] - prev[0]) + Math.abs(p[1] - prev[1]) + Math.abs(p[2] - prev[2])
+            if (d > 0.00001) { clean.push(p) }
+        }
+        j = j + 1
+    }
+    if (clean.length >= 2) {
+        val first = clean[0]
+        val last = clean[clean.length - 1]
+        if (Math.abs(first[0] - last[0]) + Math.abs(first[1] - last[1]) + Math.abs(first[2] - last[2]) <= 0.00001) {
+            clean.pop()
+        }
+    }
+    if (clean.length < 3) { return }
+
+    var cx: Double = 0.0
+    var cy: Double = 0.0
+    var cz: Double = 0.0
+    j = 0
+    while (j < clean.length) {
+        cx = cx + clean[j][0]
+        cy = cy + clean[j][1]
+        cz = cz + clean[j][2]
+        j = j + 1
+    }
+    val n: Int = clean.length
+    val center: Any = listOf(cx / n, cy / n, cz / n)
+    j = 0
+    while (j < n) {
+        tris.push(listOf(center, clean[j], clean[(j + 1) % n]))
+        j = j + 1
+    }
+}
+
+class Mesh25D {
+    val pts: Any = mutableListOf()
+    val ptMap: Any = mutableMapOf()
+    val faces: Any = mutableListOf()
+    val snap: Double = 0.0001
+
+    fun addPt(x: Double, y: Double): Int {
+        val kx = Math.round(x / this.snap)
+        val ky = Math.round(y / this.snap)
+        val key = "${kx}_${ky}"
+        if (this.ptMap.has(key)) {
+            return this.ptMap.get(key)
+        }
+        val idx: Int = this.pts.length
+        this.ptMap.set(key, idx)
+        this.pts.push(listOf(x, y))
+        return idx
+    }
+
+    fun addTri(rid: String, p0: Any, p1: Any, p2: Any, z0: Double, z1: Double, z2: Double) {
+        val i0 = this.addPt(p0[0], p0[1])
+        var i1 = this.addPt(p1[0], p1[1])
+        var i2 = this.addPt(p2[0], p2[1])
+        if (i0 == i1 || i1 == i2 || i2 == i0) { return }
+        val x0: Double = this.pts[i0][0]
+        val y0: Double = this.pts[i0][1]
+        val x1: Double = this.pts[i1][0]
+        val y1: Double = this.pts[i1][1]
+        val x2: Double = this.pts[i2][0]
+        val y2: Double = this.pts[i2][1]
+        val area2 = (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0)
+        if (Math.abs(area2) < 0.00000001) { return }
+        var tz1 = z1
+        var tz2 = z2
+        if (area2 < 0.0) {
+            val tmpI = i1
+            i1 = i2
+            i2 = tmpI
+            val tmpZ = tz1
+            tz1 = tz2
+            tz2 = tmpZ
+        }
+        this.faces.push(listOf(rid, i0, i1, i2, z0, tz1, tz2))
+    }
+
+    fun addQuad(rid: String, p0: Any, p1: Any, p2: Any, p3: Any, z0: Double, z1: Double, z2: Double, z3: Double) {
+        this.addTri(rid, p0, p1, p2, z0, z1, z2)
+        this.addTri(rid, p0, p2, p3, z0, z2, z3)
+    }
+
+    fun buildTriangles(mirrorY: Boolean): Any {
+        val tris: Any = mutableListOf()
+        val edgeUses: Any = mutableMapOf()
+        val edgeKeys: Any = mutableListOf()
+        val zsAt: Any = mutableMapOf()
+
+        var fi: Int = 0
+        while (fi < this.faces.length) {
+            val f = this.faces[fi]
+            val rid: String = f[0]
+            val i0: Int = f[1]
+            val i1: Int = f[2]
+            val i2: Int = f[3]
+            val z0: Double = f[4]
+            val z1: Double = f[5]
+            val z2: Double = f[6]
+            val x0: Double = this.pts[i0][0]
+            val y0: Double = this.pts[i0][1]
+            val x1: Double = this.pts[i1][0]
+            val y1: Double = this.pts[i1][1]
+            val x2: Double = this.pts[i2][0]
+            val y2: Double = this.pts[i2][1]
+
+            tris.push(listOf(listOf(x0, y0, z0), listOf(x1, y1, z1), listOf(x2, y2, z2)))
+            tris.push(listOf(listOf(x0, y0, 0.0), listOf(x2, y2, 0.0), listOf(x1, y1, 0.0)))
+
+            recordVertexZ(zsAt, i0, z0)
+            recordVertexZ(zsAt, i1, z1)
+            recordVertexZ(zsAt, i2, z2)
+            recordDirectedEdge(edgeUses, edgeKeys, i0, i1, rid, z0, z1)
+            recordDirectedEdge(edgeUses, edgeKeys, i1, i2, rid, z1, z2)
+            recordDirectedEdge(edgeUses, edgeKeys, i2, i0, rid, z2, z0)
+            fi = fi + 1
+        }
+
+        val zsSorted: Any = mutableMapOf()
+        var pi: Int = 0
+        while (pi < this.pts.length) {
+            val k = "" + pi
+            val arr: Any = mutableListOf()
+            if (zsAt.has(k)) {
+                val sub: Any = zsAt.get(k)
+                sub.forEach((zv: Double) => { arr.push(zv) })
+                arr.sort((a: Double, b: Double) => a - b)
+            } else {
+                arr.push(0.0)
+            }
+            zsSorted.set(k, arr)
+            pi = pi + 1
+        }
+
+        val processed: Any = mutableMapOf()
+        var ei: Int = 0
+        while (ei < edgeKeys.length) {
+            val ek: String = edgeKeys[ei]
+            val e = edgeUses.get(ek)
+            val a: Int = e[0]
+            val b: Int = e[1]
+            val zaAb: Double = e[3]
+            val zbAb: Double = e[4]
+            val revKey = "${b}_${a}"
+
+            if (!edgeUses.has(revKey)) {
+                emitWallTris(tris, this.pts, zsSorted, a, b, 0.0, zaAb, 0.0, zbAb)
+            } else {
+                val pk = if (a < b) "${a}_${b}" else "${b}_${a}"
+                if (!processed.has(pk)) {
+                    processed.set(pk, true)
+                    val rev = edgeUses.get(revKey)
+                    val zbBa: Double = rev[3]
+                    val zaBa: Double = rev[4]
+                    val da = zaAb - zaBa
+                    val db = zbAb - zbBa
+                    if (Math.abs(da) > 0.00001 || Math.abs(db) > 0.00001) {
+                        if (da >= -0.00001 && db >= -0.00001) {
+                            emitWallTris(tris, this.pts, zsSorted, a, b, zaBa, zaAb, zbBa, zbAb)
+                        } else if (da <= 0.00001 && db <= 0.00001) {
+                            emitWallTris(tris, this.pts, zsSorted, b, a, zbAb, zbBa, zaAb, zaBa)
+                        }
+                    }
+                }
+            }
+            ei = ei + 1
+        }
+
+        if (mirrorY) {
+            val mirrored: Any = mutableListOf()
+            var ti: Int = 0
+            while (ti < tris.length) {
+                val t = tris[ti]
+                val q0 = listOf(t[0][0], -t[0][1], t[0][2])
+                val q1 = listOf(t[1][0], -t[1][1], t[1][2])
+                val q2 = listOf(t[2][0], -t[2][1], t[2][2])
+                mirrored.push(listOf(q0, q2, q1))
+                ti = ti + 1
+            }
+            return mirrored
+        }
+        return tris
+    }
+}
+
+fun findNearestAngleIdx(thetas: Any, targetDeg: Double): Int {
+    var t: Double = targetDeg % 360.0
+    if (t < 0.0) { t = t + 360.0 }
+    var bestIdx: Int = 0
+    var bestDist: Double = 999.0
+    var i: Int = 0
+    while (i < thetas.length) {
+        val diff = Math.abs(thetas[i] - t)
+        val d = if (diff < 360.0 - diff) diff else 360.0 - diff
+        if (d < bestDist) {
+            bestDist = d
+            bestIdx = i
+        }
+        i = i + 1
+    }
+    return bestIdx
+}
+
+fun collectAngleSteps(thetas: Any, degStart: Double, degEnd: Double): Any {
+    val n: Int = thetas.length
+    var i: Int = findNearestAngleIdx(thetas, degStart)
+    val endI: Int = findNearestAngleIdx(thetas, degEnd)
+    val res: Any = mutableListOf()
+    var guard: Int = 0
+    while (i != endI && guard < n + 2) {
+        val ni = (i + 1) % n
+        res.push(listOf(thetas[i], thetas[ni]))
+        i = ni
+        guard = guard + 1
+    }
+    return res
+}
+
+fun addWireChannelStrip(
+    m: Mesh25D,
+    thetas: Any,
+    rHub: Double,
+    xTrans: Double,
+    xWireEnd: Double,
+    degLo: Double,
+    degHi: Double,
+    zTrans: Double,
+    zChan: Double,
+) {
+    val steps = collectAngleSteps(thetas, degLo, degHi)
+    var si: Int = 0
+    while (si < steps.length) {
+        val a0: Double = steps[si][0]
+        val a1: Double = steps[si][1]
+        val p0 = polarPt(rHub, a0)
+        val p1 = polarPt(rHub, a1)
+        val q0 = listOf(xTrans, p0[1])
+        val q1 = listOf(xTrans, p1[1])
+        val r0 = listOf(xWireEnd, p0[1])
+        val r1 = listOf(xWireEnd, p1[1])
+        m.addQuad("wt", p0, q0, q1, p1, zTrans, zTrans, zTrans, zTrans)
+        m.addQuad("wc_" + zChan, q0, r0, r1, q1, zChan, zChan, zChan, zChan)
+        si = si + 1
+    }
+}
+
+fun evalToothZ(
+    deg: Double,
+    thClutchBase: Double,
+    thToothCrest0: Double,
+    thToothCrest1: Double,
+    thRampEnd: Double,
+    zBeam: Double,
+    zTooth: Double,
+): Double {
+    if (deg <= thToothCrest0 + 0.001) {
+        val t = clampNum((deg - thClutchBase) / (thToothCrest0 - thClutchBase), 0.0, 1.0)
+        return zBeam + t * (zTooth - zBeam)
+    }
+    if (deg <= thToothCrest1 + 0.001) {
+        return zTooth
+    }
+    if (deg <= thRampEnd + 0.001) {
+        val t = clampNum((deg - thToothCrest1) / (thRampEnd - thToothCrest1), 0.0, 1.0)
+        return zTooth * (1.0 - t) + zBeam * t
+    }
+    return zBeam
+}
+
+// ---------------------------------------------------------------------------
+// Design 1: Heavy-Duty 1-Piece Auto-Latch (Single-Bar AND Forked-Clevis)
+// ---------------------------------------------------------------------------
+
+fun buildHeavyDutyLatch(p: LatchParams): Any {
+    val m = Mesh25D()
+    val hingeDeg = computeHingeAngle(p)
+    val isForked = p.holderStyle == "forked"
+    val clearance = 0.4
+    val forkTabThick = computedForkTabThick(p)
+
+    val rBolt = (p.boltDia + clearance) / 2.0
+    val rHub = clampNum(rBolt + 8.5, 10.8, 13.0)
+    // Universal safe hub thickness (fits all standard wingnut bolts cleanly)
+    val zHub = 3.2
+
+    val zWireFloor = if (isForked) (zHub + forkTabThick - 0.1) else (zHub - 0.6)
+    val zWireWall = if (isForked) (zHub + p.forkTotalThick + 1.2) else (zHub + p.wireDia + 1.6)
+    val zStop = if (isForked) (zHub + p.forkTotalThick + 1.8) else (zHub + p.wireDia * 0.6 + 4.4)
+    val zBeam = 2.2
+    val zTooth = zStop - 0.3
+    val zTab = if (isForked) (zHub + 0.8) else 4.6
+
+    val wireSlotW = p.wireDia + clearance * 0.5
+    val wyIn = wireSlotW / 2.0
+    val wyOut = clampNum(wyIn + 3.8, wyIn + 2.8, rHub - 1.0)
+    val thWyIn = Math.asin(wyIn / rHub) * RAD_TO_DEG
+    val thWyOut = Math.asin(wyOut / rHub) * RAD_TO_DEG
+
+    // Universal safe wire clip length (24.5 mm from pivot -> clears even short wire bends!)
+    val xTrans = rHub + 1.4
+    val xWireEnd = 24.5
+
+    // Universal safe contact band (20.5..31.5 mm -> clears pivot hub AND fork rivets!)
+    val rInnerFeat = 20.5
+    val rOuterFeat = 31.5
+    val rStopOut = rOuterFeat + 2.0
+    val rTabOut = rOuterFeat + 8.5
+    val rContactMid = 0.5 * (rInnerFeat + rOuterFeat)
+
+    val barHalfDeg = Math.atan2(p.armHeight / 2.0, rContactMid) * RAD_TO_DEG
+    val thStopFace = hingeDeg - barHalfDeg - 1.8
+    val thStopBack = thStopFace - 13.0
+    val thBridgeStart = thStopBack - 15.0
+
+    val thClutchBase = hingeDeg + barHalfDeg - 1.2
+    val thToothCrest0 = thClutchBase + 4.5
+    val thToothCrest1 = thToothCrest0 + 3.0
+    val thRampEnd = thToothCrest1 + 20.0
+    val thTabEnd = thToothCrest1 + 10.0
+
+    // Guarantee thumb tab height stays strictly <= tooth ramp height along the entire shared edge
+    val zToothAtTabEnd = evalToothZ(thTabEnd, thClutchBase, thToothCrest0, thToothCrest1, thRampEnd, zBeam, zTooth)
+    val zTabSafe = clampNum(zTab, 2.8, zToothAtTabEnd - 0.25)
+
+    val thRootStart = clampNum(thRampEnd + 74.0, 224.0, 260.0)
+    val thRootEnd = thRootStart + 18.0
+
+    val keyAngles: Any = listOf(
+        0.0,
+        thWyIn, thWyOut,
+        360.0 - thWyIn, 360.0 - thWyOut,
+        thBridgeStart, thStopBack, thStopFace,
+        thClutchBase, thToothCrest0, thToothCrest1, thTabEnd, thRampEnd,
+        thRootStart, thRootEnd,
+    )
+    val thetas = subdivideAngles(keyAngles, 3.0)
+    val nTh: Int = thetas.length
+
+    var i: Int = 0
+    while (i < nTh) {
+        val a0: Double = thetas[i]
+        val a1: Double = thetas[(i + 1) % nTh]
+        m.addQuad("hub", polarPt(rBolt, a0), polarPt(rHub, a0), polarPt(rHub, a1), polarPt(rBolt, a1), zHub, zHub, zHub, zHub)
+        i = i + 1
+    }
+
+    addWireChannelStrip(m, thetas, rHub, xTrans, xWireEnd, 360.0 - thWyOut, 360.0 - thWyIn, zHub, zWireWall)
+    addWireChannelStrip(m, thetas, rHub, xTrans, xWireEnd, 360.0 - thWyIn, thWyIn, zHub, zWireFloor)
+    addWireChannelStrip(m, thetas, rHub, xTrans, xWireEnd, thWyIn, thWyOut, zHub, zWireWall)
+
+    val rGusset = rHub + 6.0
+    val gusSteps = collectAngleSteps(thetas, thWyOut, thBridgeStart)
+    i = 0
+    while (i < gusSteps.length) {
+        val a0: Double = gusSteps[i][0]
+        val a1: Double = gusSteps[i][1]
+        m.addQuad("gus", polarPt(rHub, a0), polarPt(rGusset, a0), polarPt(rGusset, a1), polarPt(rHub, a1), zHub, zHub, zHub, zHub)
+        i = i + 1
+    }
+
+    val stopSteps = collectAngleSteps(thetas, thBridgeStart, thStopFace)
+    i = 0
+    while (i < stopSteps.length) {
+        val a0: Double = stopSteps[i][0]
+        val a1: Double = stopSteps[i][1]
+        m.addQuad("sa", polarPt(rHub, a0), polarPt(rGusset, a0), polarPt(rGusset, a1), polarPt(rHub, a1), zHub, zHub, zHub, zHub)
+        m.addQuad("sa", polarPt(rGusset, a0), polarPt(rInnerFeat, a0), polarPt(rInnerFeat, a1), polarPt(rGusset, a1), zHub, zHub, zHub, zHub)
+        val midA = 0.5 * (a0 + a1)
+        if (midA >= thStopBack - 0.001) {
+            m.addQuad("sp", polarPt(rInnerFeat, a0), polarPt(rStopOut, a0), polarPt(rStopOut, a1), polarPt(rInnerFeat, a1), zStop, zStop, zStop, zStop)
+        } else {
+            val t0 = (a0 - thBridgeStart) / (thStopBack - thBridgeStart)
+            val t1 = (a1 - thBridgeStart) / (thStopBack - thBridgeStart)
+            val r0 = rInnerFeat + t0 * (rStopOut - rInnerFeat)
+            val r1 = rInnerFeat + t1 * (rStopOut - rInnerFeat)
+            if (t0 < 0.0001) {
+                m.addTri("sa", polarPt(rInnerFeat, a0), polarPt(r1, a1), polarPt(rInnerFeat, a1), zHub, zHub, zHub)
+            } else {
+                m.addQuad("sa", polarPt(rInnerFeat, a0), polarPt(r0, a0), polarPt(r1, a1), polarPt(rInnerFeat, a1), zHub, zHub, zHub, zHub)
+            }
+        }
+        i = i + 1
+    }
+
+    val rootSteps = collectAngleSteps(thetas, thRootStart, thRootEnd)
+    i = 0
+    while (i < rootSteps.length) {
+        val a0: Double = rootSteps[i][0]
+        val a1: Double = rootSteps[i][1]
+        m.addQuad("rt", polarPt(rHub, a0), polarPt(rInnerFeat, a0), polarPt(rInnerFeat, a1), polarPt(rHub, a1), zHub, zHub, zHub, zHub)
+        m.addQuad("rt", polarPt(rInnerFeat, a0), polarPt(rOuterFeat, a0), polarPt(rOuterFeat, a1), polarPt(rInnerFeat, a1), zHub, zHub, zHub, zHub)
+        i = i + 1
+    }
+
+    val spSteps = collectAngleSteps(thetas, thClutchBase, thRootStart)
+    i = 0
+    while (i < spSteps.length) {
+        val a0: Double = spSteps[i][0]
+        val a1: Double = spSteps[i][1]
+        val z0 = evalToothZ(a0, thClutchBase, thToothCrest0, thToothCrest1, thRampEnd, zBeam, zTooth)
+        val z1 = evalToothZ(a1, thClutchBase, thToothCrest0, thToothCrest1, thRampEnd, zBeam, zTooth)
+        m.addQuad("spring", polarPt(rInnerFeat, a0), polarPt(rOuterFeat, a0), polarPt(rOuterFeat, a1), polarPt(rInnerFeat, a1), z0, z0, z1, z1)
+        i = i + 1
+    }
+
+    val tabSteps = collectAngleSteps(thetas, thToothCrest0, thTabEnd)
+    i = 0
+    while (i < tabSteps.length) {
+        val a0: Double = tabSteps[i][0]
+        val a1: Double = tabSteps[i][1]
+        m.addQuad("tab", polarPt(rOuterFeat, a0), polarPt(rTabOut, a0), polarPt(rTabOut, a1), polarPt(rOuterFeat, a1), zTabSafe, zTabSafe, zTabSafe, zTabSafe)
+        i = i + 1
+    }
+
+    return m.buildTriangles(p.side == "left")
+}
+
+// ---------------------------------------------------------------------------
+// Design 2: Chunky 2-Piece Flip-Gate Lock (Zero Thin Springs!)
+// ---------------------------------------------------------------------------
+
+fun gatePt(ox: Double, oy: Double, r: Double, deg: Double): Any {
+    val rad = deg * DEG_TO_RAD
+    return listOf(ox + r * Math.cos(rad), oy + r * Math.sin(rad))
+}
+
+fun buildFlipGatePlate(p: LatchParams): Any {
+    val mA = Mesh25D()
+    val hingeDeg = computeHingeAngle(p)
+    val isForked = p.holderStyle == "forked"
+    val clearance = 0.4
+    val forkTabThick = computedForkTabThick(p)
+
+    val rBolt = (p.boltDia + clearance) / 2.0
+    val rHub = clampNum(rBolt + 8.5, 10.8, 13.0)
+    val zHub = 3.2
+
+    val zWireFloor = if (isForked) (zHub + forkTabThick - 0.1) else (zHub - 0.6)
+    val zWireWall = if (isForked) (zHub + p.forkTotalThick + 1.2) else (zHub + p.wireDia + 1.6)
+    val zStop = if (isForked) (zHub + p.forkTotalThick + 1.8) else (zHub + p.wireDia * 0.6 + 4.4)
+
+    val wireSlotW = p.wireDia + clearance * 0.5
+    val wyIn = wireSlotW / 2.0
+    val wyOut = clampNum(wyIn + 3.8, wyIn + 2.8, rHub - 1.0)
+    val thWyIn = Math.asin(wyIn / rHub) * RAD_TO_DEG
+    val thWyOut = Math.asin(wyOut / rHub) * RAD_TO_DEG
+
+    val xTrans = rHub + 1.4
+    val xWireEnd = 24.5
+
+    val rInner = 20.5
+    val rOuter = 33.5
+    val rMid = 0.5 * (rInner + rOuter)
+
+    val barHalfDeg = Math.atan2(p.armHeight / 2.0, rMid) * RAD_TO_DEG
+    val thStopFace = hingeDeg - barHalfDeg - 1.5
+    val thStopBack = thStopFace - 13.0
+    val thBridgeStart = thStopBack - 15.0
+
+    val thArmStart = hingeDeg + barHalfDeg + 11.0
+    val thBackstop0 = thArmStart + 28.0
+    val thBackstop1 = thBackstop0 + 13.0
+
+    val keyAngles: Any = listOf(
+        0.0,
+        thWyIn, thWyOut,
+        360.0 - thWyIn, 360.0 - thWyOut,
+        thBridgeStart, thStopBack, thStopFace,
+        thArmStart, thBackstop0, thBackstop1,
+    )
+    val thetas = subdivideAngles(keyAngles, 3.0)
+    val nTh: Int = thetas.length
+
+    var i: Int = 0
+    while (i < nTh) {
+        val a0: Double = thetas[i]
+        val a1: Double = thetas[(i + 1) % nTh]
+        mA.addQuad("hub", polarPt(rBolt, a0), polarPt(rHub, a0), polarPt(rHub, a1), polarPt(rBolt, a1), zHub, zHub, zHub, zHub)
+        i = i + 1
+    }
+
+    addWireChannelStrip(mA, thetas, rHub, xTrans, xWireEnd, 360.0 - thWyOut, 360.0 - thWyIn, zHub, zWireWall)
+    addWireChannelStrip(mA, thetas, rHub, xTrans, xWireEnd, 360.0 - thWyIn, thWyIn, zHub, zWireFloor)
+    addWireChannelStrip(mA, thetas, rHub, xTrans, xWireEnd, thWyIn, thWyOut, zHub, zWireWall)
+
+    val rGusset = rHub + 6.0
+    val gusSteps = collectAngleSteps(thetas, thWyOut, thBridgeStart)
+    i = 0
+    while (i < gusSteps.length) {
+        val a0: Double = gusSteps[i][0]
+        val a1: Double = gusSteps[i][1]
+        mA.addQuad("gus", polarPt(rHub, a0), polarPt(rGusset, a0), polarPt(rGusset, a1), polarPt(rHub, a1), zHub, zHub, zHub, zHub)
+        i = i + 1
+    }
+
+    val stopSteps = collectAngleSteps(thetas, thBridgeStart, thStopFace)
+    i = 0
+    while (i < stopSteps.length) {
+        val a0: Double = stopSteps[i][0]
+        val a1: Double = stopSteps[i][1]
+        mA.addQuad("sa", polarPt(rHub, a0), polarPt(rGusset, a0), polarPt(rGusset, a1), polarPt(rHub, a1), zHub, zHub, zHub, zHub)
+        mA.addQuad("sa", polarPt(rGusset, a0), polarPt(rInner, a0), polarPt(rInner, a1), polarPt(rGusset, a1), zHub, zHub, zHub, zHub)
+        if (0.5 * (a0 + a1) >= thStopBack - 0.001) {
+            mA.addQuad("sp", polarPt(rInner, a0), polarPt(rOuter, a0), polarPt(rOuter, a1), polarPt(rInner, a1), zStop, zStop, zStop, zStop)
+        }
+        i = i + 1
+    }
+
+    val lowerSteps = collectAngleSteps(thetas, thArmStart, thBackstop1)
+    i = 0
+    while (i < lowerSteps.length) {
+        val a0: Double = lowerSteps[i][0]
+        val a1: Double = lowerSteps[i][1]
+        mA.addQuad("la", polarPt(rHub, a0), polarPt(rInner, a0), polarPt(rInner, a1), polarPt(rHub, a1), zHub, zHub, zHub, zHub)
+        i = i + 1
+    }
+
+    val rSteps: Any = mutableListOf()
+    var rk: Int = 0
+    while (rk <= 4) {
+        rSteps.push(rInner + (rOuter - rInner) * (rk / 4.0))
+        rk = rk + 1
+    }
+    val bsSteps = collectAngleSteps(thetas, thBackstop0, thBackstop1)
+    i = 0
+    while (i < bsSteps.length) {
+        val a0: Double = bsSteps[i][0]
+        val a1: Double = bsSteps[i][1]
+        rk = 0
+        while (rk < 4) {
+            mA.addQuad("bs", polarPt(rSteps[rk], a0), polarPt(rSteps[rk + 1], a0), polarPt(rSteps[rk + 1], a1), polarPt(rSteps[rk], a1), zStop, zStop, zStop, zStop)
+            rk = rk + 1
+        }
+        i = i + 1
+    }
+
+    val pinCenter = polarPt(rMid, 0.5 * (thArmStart + thBackstop0))
+    val pinCx: Double = pinCenter[0]
+    val pinCy: Double = pinCenter[1]
+    val rPin = 4.0
+    val zPin = zStop + 0.5
+
+    val padPerim: Any = mutableListOf()
+    val inSteps = collectAngleSteps(thetas, thArmStart, thBackstop0)
+    i = 0
+    while (i < inSteps.length) {
+        padPerim.push(polarPt(rInner, inSteps[i][0]))
+        i = i + 1
+    }
+    rk = 0
+    while (rk < 4) {
+        padPerim.push(polarPt(rSteps[rk], thBackstop0))
+        rk = rk + 1
+    }
+    i = inSteps.length - 1
+    while (i >= 0) {
+        padPerim.push(polarPt(rOuter, inSteps[i][1]))
+        i = i - 1
+    }
+    rk = 4
+    while (rk > 0) {
+        padPerim.push(polarPt(rSteps[rk], thArmStart))
+        rk = rk - 1
+    }
+
+    val pinRing: Any = mutableListOf()
+    i = 0
+    while (i < padPerim.length) {
+        val pp = padPerim[i]
+        val ang = Math.atan2(pp[1] - pinCy, pp[0] - pinCx)
+        pinRing.push(listOf(pinCx + rPin * Math.cos(ang), pinCy + rPin * Math.sin(ang)))
+        i = i + 1
+    }
+    val np: Int = padPerim.length
+    i = 0
+    while (i < np) {
+        val ni = (i + 1) % np
+        mA.addQuad("pb", pinRing[i], padPerim[i], padPerim[ni], pinRing[ni], zHub, zHub, zHub, zHub)
+        mA.addTri("pt", listOf(pinCx, pinCy), pinRing[i], pinRing[ni], zPin, zPin, zPin)
+        i = i + 1
+    }
+
+    val mirrorY = p.side == "left"
+    val trisA = mA.buildTriangles(mirrorY)
+
+    // Part B: Chunky 6.2 mm solid PLA Flip-Gate
+    val mB = Mesh25D()
+    val ox = 18.0
+    val oy = -34.0
+    val zGate = clampNum(zStop - zHub - 0.8, 5.6, 7.2)
+    val rHole = rPin + clearance
+    val rGHub = 9.2
+    val gAngles = subdivideAngles(listOf(0.0, 32.0, 148.0, 180.0, 212.0, 328.0), 6.0)
+
+    i = 0
+    while (i < gAngles.length) {
+        val a0: Double = gAngles[i]
+        val a1: Double = gAngles[(i + 1) % gAngles.length]
+        mB.addQuad("gh", gatePt(ox, oy, rHole, a0), gatePt(ox, oy, rGHub, a0), gatePt(ox, oy, rGHub, a1), gatePt(ox, oy, rHole, a1), zGate, zGate, zGate, zGate)
+        i = i + 1
+    }
+    val noseSteps = collectAngleSteps(gAngles, 328.0, 32.0)
+    i = 0
+    while (i < noseSteps.length) {
+        val p0 = gatePt(ox, oy, rGHub, noseSteps[i][0])
+        val p1 = gatePt(ox, oy, rGHub, noseSteps[i][1])
+        mB.addQuad("gn", p0, listOf(ox + 16.5, p0[1]), listOf(ox + 16.5, p1[1]), p1, zGate, zGate, zGate, zGate)
+        i = i + 1
+    }
+    val levSteps = collectAngleSteps(gAngles, 148.0, 212.0)
+    i = 0
+    while (i < levSteps.length) {
+        val p0 = gatePt(ox, oy, rGHub, levSteps[i][0])
+        val p1 = gatePt(ox, oy, rGHub, levSteps[i][1])
+        mB.addQuad("gl", p0, listOf(ox - 20.0, p0[1]), listOf(ox - 20.0, p1[1]), p1, zGate, zGate, zGate, zGate)
+        i = i + 1
+    }
+    val trisB = mB.buildTriangles(mirrorY)
+
+    // Part C: Press-fit Retaining Cap Ring
+    val mC = Mesh25D()
+    val capX = ox + 32.0
+    val capY = oy
+    val rCapIn = rPin - 0.08
+    val rCapOut = 6.8
+    val zCap = 3.0
+    i = 0
+    while (i < 36) {
+        val a0 = i * 10.0 * DEG_TO_RAD
+        val a1 = (i + 1) * 10.0 * DEG_TO_RAD
+        mC.addQuad(
+            "cap",
+            listOf(capX + rCapIn * Math.cos(a0), capY + rCapIn * Math.sin(a0)),
+            listOf(capX + rCapOut * Math.cos(a0), capY + rCapOut * Math.sin(a0)),
+            listOf(capX + rCapOut * Math.cos(a1), capY + rCapOut * Math.sin(a1)),
+            listOf(capX + rCapIn * Math.cos(a1), capY + rCapIn * Math.sin(a1)),
+            zCap, zCap, zCap, zCap
+        )
+        i = i + 1
+    }
+    val trisC = mC.buildTriangles(mirrorY)
+
+    val all: Any = mutableListOf()
+    var ti: Int = 0
+    while (ti < trisA.length) { all.push(trisA[ti]); ti = ti + 1 }
+    ti = 0
+    while (ti < trisB.length) { all.push(trisB[ti]); ti = ti + 1 }
+    ti = 0
+    while (ti < trisC.length) { all.push(trisC[ti]); ti = ti + 1 }
+    return all
+}
+
+// ---------------------------------------------------------------------------
+// Design 3: 5-Minute Caliper-Free Fit-Check Gauge
+// ---------------------------------------------------------------------------
+
+fun addGaugeHoledSquare(m: Mesh25D, cx: Double, cy: Double, hw: Double, hh: Double, rHole: Double, z: Double) {
+    val perim: Any = mutableListOf()
+    val ps = 9
+    var k: Int = 0
+    while (k < ps) { perim.push(listOf(cx - hw + 2.0 * hw * k / ps, cy - hh)); k = k + 1 }
+    k = 0
+    while (k < ps) { perim.push(listOf(cx + hw, cy - hh + 2.0 * hh * k / ps)); k = k + 1 }
+    k = 0
+    while (k < ps) { perim.push(listOf(cx + hw - 2.0 * hw * k / ps, cy + hh)); k = k + 1 }
+    k = 0
+    while (k < ps) { perim.push(listOf(cx - hw, cy + hh - 2.0 * hh * k / ps)); k = k + 1 }
+
+    val n: Int = perim.length
+    k = 0
+    while (k < n) {
+        val p0 = perim[k]
+        val p1 = perim[(k + 1) % n]
+        val a0 = Math.atan2(p0[1] - cy, p0[0] - cx)
+        val a1 = Math.atan2(p1[1] - cy, p1[0] - cx)
+        val h0 = listOf(cx + rHole * Math.cos(a0), cy + rHole * Math.sin(a0))
+        val h1 = listOf(cx + rHole * Math.cos(a1), cy + rHole * Math.sin(a1))
+        m.addQuad("card", h0, p0, p1, h1, z, z, z, z)
+        k = k + 1
+    }
+}
+
+fun addGaugePipBar(m: Mesh25D, xs: Any, pipIndices: Any, z: Double) {
+    var k: Int = 0
+    while (k < xs.length - 1) {
+        var isPip = false
+        var pi: Int = 0
+        while (pi < pipIndices.length) {
+            if (pipIndices[pi] == k) { isPip = true }
+            pi = pi + 1
+        }
+        val zh = if (isPip) (z + 1.6) else z
+        m.addQuad("bar_" + zh, listOf(xs[k], 24.0), listOf(xs[k + 1], 24.0), listOf(xs[k + 1], 27.2), listOf(xs[k], 27.2), zh, zh, zh, zh)
+        k = k + 1
+    }
+}
+
+fun buildFitCheckGauge(): Any {
+    val m = Mesh25D()
+    val z = 3.2
+
+    addGaugeHoledSquare(m, 7.5, 12.0, 7.5, 12.0, 2.15, z)
+    addGaugeHoledSquare(m, 22.5, 12.0, 7.5, 12.0, 2.65, z)
+
+    val ySteps: Any = mutableListOf()
+    var yi: Int = 0
+    while (yi <= 9) {
+        ySteps.push(24.0 * yi / 9.0)
+        yi = yi + 1
+    }
+
+    val slots: Any = listOf(
+        listOf(30.0, 42.0, 4.0, 1),
+        listOf(42.0, 54.0, 4.5, 2),
+        listOf(54.0, 66.0, 5.0, 3),
+    )
+    var si: Int = 0
+    while (si < slots.length) {
+        val x0: Double = slots[si][0]
+        val x1: Double = slots[si][1]
+        val sw: Double = slots[si][2]
+        val xm = 0.5 * (x0 + x1)
+        val xa = xm - sw / 2.0
+        val xb = xm + sw / 2.0
+        var k: Int = 0
+        while (k < 5) {
+            m.addQuad("card", listOf(x0, ySteps[k]), listOf(xa, ySteps[k]), listOf(xa, ySteps[k + 1]), listOf(x0, ySteps[k + 1]), z, z, z, z)
+            m.addQuad("card", listOf(xb, ySteps[k]), listOf(x1, ySteps[k]), listOf(x1, ySteps[k + 1]), listOf(xb, ySteps[k + 1]), z, z, z, z)
+            k = k + 1
+        }
+        k = 5
+        while (k < 9) {
+            val ya: Double = ySteps[k]
+            val yb: Double = ySteps[k + 1]
+            m.addQuad("card", listOf(x0, ya), listOf(xa, ya), listOf(xa, yb), listOf(x0, yb), z, z, z, z)
+            m.addQuad("card", listOf(xa, ya), listOf(xb, ya), listOf(xb, yb), listOf(xa, yb), z, z, z, z)
+            m.addQuad("card", listOf(xb, ya), listOf(x1, ya), listOf(x1, yb), listOf(xb, yb), z, z, z, z)
+            k = k + 1
+        }
+        si = si + 1
+    }
+
+    val t1xs: Any = mutableListOf()
+    val t2xs: Any = mutableListOf()
+    var tk: Int = 0
+    while (tk <= 9) {
+        t1xs.push(15.0 * tk / 9.0)
+        t2xs.push(15.0 + 15.0 * tk / 9.0)
+        tk = tk + 1
+    }
+    addGaugePipBar(m, t1xs, listOf(4), z)
+    addGaugePipBar(m, t2xs, listOf(3, 5), z)
+
+    si = 0
+    while (si < slots.length) {
+        val x0: Double = slots[si][0]
+        val x1: Double = slots[si][1]
+        val sw: Double = slots[si][2]
+        val nPips: Int = slots[si][3]
+        val xm = 0.5 * (x0 + x1)
+        val xs: Any = listOf(x0, xm - sw / 2.0, xm + sw / 2.0, x1)
+        if (nPips == 1) {
+            addGaugePipBar(m, xs, listOf(1), z)
+        } else if (nPips == 2) {
+            addGaugePipBar(m, xs, listOf(0, 2), z)
+        } else {
+            addGaugePipBar(m, xs, listOf(0, 1, 2), z)
+        }
+        si = si + 1
+    }
+
+    return m.buildTriangles(false)
+}
+
+// ---------------------------------------------------------------------------
+// Audit, Binary STL Serialization, and Browser Download
+// ---------------------------------------------------------------------------
+
+fun quantKey(pt: Any): String {
+    val qx = Math.round(pt[0] * 10000.0)
+    val qy = Math.round(pt[1] * 10000.0)
+    val qz = Math.round(pt[2] * 10000.0)
+    return "${qx},${qy},${qz}"
+}
+
+fun generateMeshForParams(p: LatchParams): GeneratedMesh {
+    val rawTris: Any = if (p.latchStyle == "flip_gate") buildFlipGatePlate(p) else buildHeavyDutyLatch(p)
+
+    val cleanTris: Any = mutableListOf()
+    val edgeCount: Any = mutableMapOf()
+    val edgeKeys: Any = mutableListOf()
+    var vol6: Double = 0.0
+    var minX: Double = 99999.0
+    var maxX: Double = -99999.0
+    var minY: Double = 99999.0
+    var maxY: Double = -99999.0
+    var minZ: Double = 99999.0
+    var maxZ: Double = -99999.0
+
+    var ti: Int = 0
+    while (ti < rawTris.length) {
+        val t = rawTris[ti]
+        val p0 = t[0]
+        val p1 = t[1]
+        val p2 = t[2]
+        val k0 = quantKey(p0)
+        val k1 = quantKey(p1)
+        val k2 = quantKey(p2)
+        if (k0 != k1 && k1 != k2 && k2 != k0) {
+            val ux: Double = p1[0] - p0[0]
+            val uy: Double = p1[1] - p0[1]
+            val uz: Double = p1[2] - p0[2]
+            val vx: Double = p2[0] - p0[0]
+            val vy: Double = p2[1] - p0[1]
+            val vz: Double = p2[2] - p0[2]
+            val nx = uy * vz - uz * vy
+            val ny = uz * vx - ux * vz
+            val nz = ux * vy - uy * vx
+            val nl = Math.sqrt(nx * nx + ny * ny + nz * nz)
+            if (nl > 0.00000001) {
+                cleanTris.push(listOf(p0, p1, p2, listOf(nx / nl, ny / nl, nz / nl)))
+                val vTerm1: Double = p0[0] * (p1[1] * p2[2] - p1[2] * p2[1])
+                val vTerm2: Double = p0[1] * (p1[0] * p2[2] - p1[2] * p2[0])
+                val vTerm3: Double = p0[2] * (p1[0] * p2[1] - p1[1] * p2[0])
+                vol6 = vol6 + vTerm1 - vTerm2 + vTerm3
+
+                val pairs: Any = listOf(listOf(k0, k1), listOf(k1, k2), listOf(k2, k0))
+                var pi: Int = 0
+                while (pi < 3) {
+                    val ka: String = pairs[pi][0]
+                    val kb: String = pairs[pi][1]
+                    val ek = if (ka < kb) "${ka}|${kb}" else "${kb}|${ka}"
+                    if (!edgeCount.has(ek)) {
+                        edgeCount.set(ek, 1)
+                        edgeKeys.push(ek)
+                    } else {
+                        edgeCount.set(ek, edgeCount.get(ek) + 1)
+                    }
+                    pi = pi + 1
+                }
+
+                val ptsArr: Any = listOf(p0, p1, p2)
+                var vi: Int = 0
+                while (vi < 3) {
+                    val px: Double = ptsArr[vi][0]
+                    val py: Double = ptsArr[vi][1]
+                    val pz: Double = ptsArr[vi][2]
+                    if (px < minX) { minX = px }
+                    if (px > maxX) { maxX = px }
+                    if (py < minY) { minY = py }
+                    if (py > maxY) { maxY = py }
+                    if (pz < minZ) { minZ = pz }
+                    if (pz > maxZ) { maxZ = pz }
+                    vi = vi + 1
+                }
+            }
+        }
+        ti = ti + 1
+    }
+
+    var openEdges: Int = 0
+    var nonManifold: Int = 0
+    var ekIdx: Int = 0
+    while (ekIdx < edgeKeys.length) {
+        val c: Int = edgeCount.get(edgeKeys[ekIdx])
+        if (c == 1) { openEdges = openEdges + 1 }
+        if (c > 2) { nonManifold = nonManifold + 1 }
+        ekIdx = ekIdx + 1
+    }
+
+    val volCm3 = (vol6 / 6.0) / 1000.0
+    val warnings: Any = mutableListOf()
+    if (p.holderStyle == "forked" && p.forkTotalThick < p.wireDia + 1.6) {
+        warnings.push("Fork Outer Width (${p.forkTotalThick} mm) looks narrow relative to Wire Diameter (${p.wireDia} mm) — double-check caliper reading D.")
+    }
+
+    val stats = MeshStats(
+        triangleCount = cleanTris.length,
+        sizeX = Math.round((maxX - minX) * 10.0) / 10.0,
+        sizeY = Math.round((maxY - minY) * 10.0) / 10.0,
+        sizeZ = Math.round((maxZ - minZ) * 10.0) / 10.0,
+        volumeCm3 = Math.round(volCm3 * 100.0) / 100.0,
+        plaGrams = Math.round(volCm3 * 1.24 * 10.0) / 10.0,
+        watertight = openEdges == 0 && nonManifold == 0 && volCm3 > 0.0,
+        openEdges = openEdges + nonManifold,
+        hingeAngleDeg = Math.round(computeHingeAngle(p) * 10.0) / 10.0,
+        warnings = warnings,
+    )
+
+    return GeneratedMesh(triangles = cleanTris, stats = stats)
+}
+
+fun triggerStlDownload(triangles: Any, filename: String) {
+    downloadBinaryStl(triangles, filename)
+}

@@ -1,0 +1,14 @@
+# Jalvin project configuration
+name = harmonica-latch-studio
+version = 1.0.0
+
+rootDir = src
+outDir = dist
+
+emitTypes = false
+
+# UI / Vite options for 'jalvin dev' and 'jalvin build'
+entryFile = src/main.jalvin
+entryComponent = HarmonicaLatchApp
+title = Harmonica Holder Latch STL Generator
+port = 3001

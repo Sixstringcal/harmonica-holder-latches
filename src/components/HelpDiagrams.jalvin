@@ -1,0 +1,646 @@
+// Interactive CAD Measurement Help Diagrams written in Jalvin (@jalvin/ui.Canvas)
+
+import @jalvin/runtime.*
+import @jalvin/ui.Column
+import @jalvin/ui.Row
+import @jalvin/ui.Text
+import @jalvin/ui.Button
+import @jalvin/ui.Card
+import @jalvin/ui.Canvas
+import @jalvin/ui.Modifier
+import @jalvin/ui.TextStyle
+import src.models.LatchConfig.LatchParams
+import src.models.LatchConfig.computeHingeAngle
+
+val PI_VAL: Double = 3.141592653589793
+val DEG_TO_RAD_LOCAL: Double = 3.141592653589793 / 180.0
+
+fun drawArrowHead(ctx: Any, px: Double, py: Double, dir: Double) {
+    val head = 8.0
+    ctx.beginPath()
+    ctx.moveTo(px, py)
+    ctx.lineTo(px - head * Math.cos(dir - 0.45), py - head * Math.sin(dir - 0.45))
+    ctx.lineTo(px - head * Math.cos(dir + 0.45), py - head * Math.sin(dir + 0.45))
+    ctx.closePath()
+    ctx.fill()
+}
+
+fun drawArrowLine(ctx: Any, x1: Double, y1: Double, x2: Double, y2: Double, color: String, bothEnds: Boolean) {
+    val ang = Math.atan2(y2 - y1, x2 - x1)
+    ctx.strokeStyle = color
+    ctx.fillStyle = color
+    ctx.lineWidth = 2.4
+    ctx.beginPath()
+    ctx.moveTo(x1, y1)
+    ctx.lineTo(x2, y2)
+    ctx.stroke()
+
+    drawArrowHead(ctx, x2, y2, ang)
+    if (bothEnds) {
+        drawArrowHead(ctx, x1, y1, ang + PI_VAL)
+    }
+}
+
+fun drawBadge(ctx: Any, x: Double, y: Double, letter: String, color: String, active: Boolean) {
+    val r = if (active) 15.0 else 13.0
+    ctx.fillStyle = if (active) color else "#0f172a"
+    ctx.strokeStyle = color
+    ctx.lineWidth = if (active) 3.0 else 2.2
+    ctx.beginPath()
+    ctx.arc(x, y, r, 0.0, PI_VAL * 2.0)
+    ctx.fill()
+    ctx.stroke()
+    ctx.fillStyle = if (active) "#0f172a" else color
+    ctx.font = "800 13px system-ui, sans-serif"
+    ctx.textAlign = "center"
+    ctx.textBaseline = "middle"
+    ctx.fillText(letter, x, y + 0.5)
+    ctx.textAlign = "left"
+    ctx.textBaseline = "alphabetic"
+}
+
+fun fieldAlpha(activeField: String, id: String): Double {
+    if (activeField == "" || activeField == id) {
+        return 1.0
+    }
+    return 0.25
+}
+
+fun drawCaliperDiagram(ctx: Any, p: LatchParams, activeField: String) {
+    val w = 620.0
+    val h = 340.0
+    val isForked = p.holderStyle == "forked"
+
+    ctx.fillStyle = "#0f172a"
+    ctx.fillRect(0, 0, w, h)
+    ctx.strokeStyle = "rgba(148,163,184,0.08)"
+    ctx.lineWidth = 1
+    var gx = 30.0
+    while (gx < w) {
+        ctx.beginPath()
+        ctx.moveTo(gx, 0)
+        ctx.lineTo(gx, h)
+        ctx.stroke()
+        gx = gx + 30.0
+    }
+    var gy = 30.0
+    while (gy < h) {
+        ctx.beginPath()
+        ctx.moveTo(0, gy)
+        ctx.lineTo(w, gy)
+        ctx.stroke()
+        gy = gy + 30.0
+    }
+
+    ctx.fillStyle = "#e2e8f0"
+    ctx.font = "700 12px system-ui, sans-serif"
+    val headerLabel = if (isForked) "Forked-Clevis Holder — Side View + Hinge Cross-Section" else "Single-Bar Wire Holder — Side View + Hinge Cross-Section"
+    ctx.fillText(headerLabel, 14, 22)
+
+    val px = 185.0
+    val py = 235.0
+    val bendX = 112.0
+    val bendY = 132.0
+
+    ctx.strokeStyle = "rgba(203,213,225,0.30)"
+    ctx.lineWidth = 14
+    ctx.lineCap = "round"
+    ctx.beginPath()
+    ctx.moveTo(bendX, bendY)
+    ctx.lineTo(205, 30)
+    ctx.stroke()
+    ctx.strokeStyle = "#94a3b8"
+    ctx.lineWidth = 4.5
+    ctx.beginPath()
+    ctx.moveTo(bendX, bendY)
+    ctx.lineTo(205, 30)
+    ctx.stroke()
+
+    ctx.strokeStyle = "#94a3b8"
+    ctx.lineWidth = 7
+    ctx.beginPath()
+    ctx.moveTo(bendX, bendY)
+    ctx.lineTo(px, py)
+    ctx.stroke()
+    ctx.strokeStyle = "#e2e8f0"
+    ctx.lineWidth = 2
+    ctx.beginPath()
+    ctx.moveTo(bendX, bendY)
+    ctx.lineTo(px, py)
+    ctx.stroke()
+
+    if (isForked) {
+        ctx.fillStyle = "#475569"
+        ctx.strokeStyle = "#64748b"
+        ctx.lineWidth = 1.5
+        ctx.fillRect(172, 219, 210, 22)
+        ctx.strokeRect(172, 219, 210, 22)
+    }
+    ctx.fillStyle = "#94a3b8"
+    ctx.strokeStyle = "#e2e8f0"
+    ctx.lineWidth = 1.5
+    ctx.fillRect(170, 225, 215, 22)
+    ctx.strokeRect(170, 225, 215, 22)
+
+    ctx.strokeStyle = "#94a3b8"
+    ctx.lineWidth = 10
+    ctx.beginPath()
+    ctx.moveTo(382, 234)
+    ctx.lineTo(445, 234)
+    ctx.lineTo(470, 222)
+    ctx.lineTo(565, 222)
+    ctx.stroke()
+    ctx.strokeStyle = "#cbd5e1"
+    ctx.lineWidth = 1.8
+    var sx = 505.0
+    while (sx <= 545.0) {
+        ctx.beginPath()
+        ctx.ellipse(sx, 222, 3.5, 11, 0, 0, PI_VAL * 2.0)
+        ctx.stroke()
+        sx = sx + 10.0
+    }
+
+    if (isForked) {
+        ctx.fillStyle = "#334155"
+        ctx.strokeStyle = "#f8fafc"
+        ctx.lineWidth = 1.8
+        ctx.beginPath()
+        ctx.arc(360, 236, 5.5, 0, PI_VAL * 2.0)
+        ctx.fill()
+        ctx.stroke()
+        ctx.fillStyle = "#94a3b8"
+        ctx.font = "11px system-ui, sans-serif"
+        ctx.fillText("Rivet", 347, 212)
+    }
+
+    ctx.strokeStyle = "#cbd5e1"
+    ctx.lineWidth = 7.5
+    ctx.beginPath()
+    ctx.moveTo(px, py)
+    ctx.lineTo(142, 274)
+    ctx.stroke()
+    ctx.fillStyle = "#64748b"
+    ctx.strokeStyle = "#e2e8f0"
+    ctx.lineWidth = 1.5
+    ctx.save()
+    ctx.translate(166, 253)
+    ctx.rotate(-0.74)
+    ctx.beginPath()
+    ctx.ellipse(0, 0, 16, 7, 0, 0, PI_VAL * 2.0)
+    ctx.fill()
+    ctx.stroke()
+    ctx.restore()
+    ctx.fillStyle = "#1e293b"
+    ctx.beginPath()
+    ctx.arc(px, py, 7, 0, PI_VAL * 2.0)
+    ctx.fill()
+    ctx.stroke()
+
+    ctx.fillStyle = "#1e293b"
+    ctx.strokeStyle = "#334155"
+    ctx.lineWidth = 1.5
+    ctx.fillRect(398, 34, 206, 126)
+    ctx.strokeRect(398, 34, 206, 126)
+    ctx.fillStyle = "#cbd5e1"
+    ctx.font = "700 11px system-ui, sans-serif"
+    ctx.fillText("Top-Down Hinge Stack", 410, 52)
+    ctx.fillStyle = "#94a3b8"
+    ctx.font = "10px system-ui, sans-serif"
+    ctx.fillText("Wingnut side (latch mounts here)", 410, 68)
+
+    ctx.fillStyle = "#64748b"
+    ctx.fillRect(450, 72, 10, 68)
+    if (isForked) {
+        ctx.fillStyle = "#94a3b8"
+        ctx.fillRect(422, 80, 148, 8)
+        ctx.fillStyle = "rgba(56,189,248,0.45)"
+        ctx.strokeStyle = "#38bdf8"
+        ctx.lineWidth = 1.4
+        ctx.fillRect(426, 93, 112, 13)
+        ctx.strokeRect(426, 93, 112, 13)
+        ctx.fillStyle = "#94a3b8"
+        ctx.fillRect(422, 111, 148, 8)
+        ctx.fillStyle = "#bae6fd"
+        ctx.font = "10px system-ui, sans-serif"
+        ctx.fillText("Wire inside fork", 434, 103)
+    } else {
+        ctx.fillStyle = "rgba(56,189,248,0.45)"
+        ctx.strokeStyle = "#38bdf8"
+        ctx.lineWidth = 1.4
+        ctx.fillRect(426, 82, 120, 13)
+        ctx.strokeRect(426, 82, 120, 13)
+        ctx.fillStyle = "#94a3b8"
+        ctx.fillRect(422, 100, 148, 9)
+        ctx.fillStyle = "#bae6fd"
+        ctx.font = "10px system-ui, sans-serif"
+        ctx.fillText("Wire outside", 468, 92)
+        ctx.fillStyle = "#cbd5e1"
+        ctx.fillText("Flat bar inside", 468, 124)
+    }
+
+    // Clean 3-4 caliper callouts only:
+    // A: Bolt diameter
+    ctx.globalAlpha = fieldAlpha(activeField, "A")
+    drawArrowLine(ctx, 94, 294, 137, 276, "#fbbf24", false)
+    drawBadge(ctx, 76, 298, "A", "#fbbf24", activeField == "A")
+
+    // B: Bare wire diameter
+    ctx.globalAlpha = fieldAlpha(activeField, "B")
+    drawArrowLine(ctx, 84, 200, 142, 184, "#38bdf8", false)
+    drawBadge(ctx, 68, 204, "B", "#38bdf8", activeField == "B")
+
+    // C: Harmonica arm vertical height
+    ctx.globalAlpha = fieldAlpha(activeField, "C")
+    drawArrowLine(ctx, 286, 198, 286, 222, "#c084fc", false)
+    drawArrowLine(ctx, 286, 274, 286, 250, "#c084fc", false)
+    drawBadge(ctx, 286, 182, "C", "#c084fc", activeField == "C")
+
+    // D: Fork outer-to-outer width (only for Forked Clevis)
+    if (isForked) {
+        ctx.globalAlpha = fieldAlpha(activeField, "D")
+        drawArrowLine(ctx, 584, 80, 584, 120, "#f472b6", true)
+        drawBadge(ctx, 560, 174, "D", "#f472b6", activeField == "D")
+    }
+
+    ctx.globalAlpha = 1.0
+}
+
+fun drawHingeRefThumb(ctx: Any, isForked: Boolean, selected: Boolean) {
+    val w = 210.0
+    val h = 92.0
+    ctx.fillStyle = if (selected) "#172554" else "#0f172a"
+    ctx.fillRect(0, 0, w, h)
+
+    // Top-down hinge cross-section diagram
+    ctx.fillStyle = "#94a3b8"
+    ctx.font = "600 10px system-ui, sans-serif"
+    ctx.fillText("Wingnut side", 10, 15)
+
+    // Pivot bolt vertical shaft
+    ctx.fillStyle = "#64748b"
+    ctx.fillRect(42, 20, 9, 58)
+    // Wingnut cap at top
+    ctx.fillStyle = "#cbd5e1"
+    ctx.fillRect(31, 18, 31, 5)
+
+    if (isForked) {
+        // Outer fork tab
+        ctx.fillStyle = "#22c55e"
+        ctx.fillRect(22, 28, 128, 8)
+        // Sandwiched neck wire in middle
+        ctx.fillStyle = "rgba(245,158,11,0.45)"
+        ctx.strokeStyle = "#f59e0b"
+        ctx.lineWidth = 1.5
+        ctx.fillRect(26, 40, 96, 13)
+        ctx.strokeRect(26, 40, 96, 13)
+        // Inner fork tab
+        ctx.fillStyle = "#22c55e"
+        ctx.fillRect(22, 57, 128, 8)
+        ctx.fillStyle = "#fde68a"
+        ctx.font = "600 9.5px system-ui, sans-serif"
+        ctx.fillText("Wire inside", 58, 50)
+        ctx.fillStyle = "#86efac"
+        ctx.fillText("2-tab fork", 154, 49)
+    } else {
+        // Neck wire on outside (wingnut side)
+        ctx.fillStyle = "rgba(245,158,11,0.45)"
+        ctx.strokeStyle = "#f59e0b"
+        ctx.lineWidth = 1.5
+        ctx.fillRect(26, 30, 96, 13)
+        ctx.strokeRect(26, 30, 96, 13)
+        // Single flat bar behind wire
+        ctx.fillStyle = "#22c55e"
+        ctx.fillRect(22, 48, 128, 10)
+        ctx.fillStyle = "#fde68a"
+        ctx.font = "600 9.5px system-ui, sans-serif"
+        ctx.fillText("Wire outside", 56, 40)
+        ctx.fillStyle = "#86efac"
+        ctx.fillText("1 flat bar", 154, 56)
+    }
+    ctx.fillStyle = "#94a3b8"
+    ctx.font = "600 9.5px system-ui, sans-serif"
+    ctx.fillText("Top-down view of hinge", 10, 84)
+}
+
+component fun HingeReferencePicker(
+    selectedStyle: String,
+    onSelect: (String) -> Unit,
+) {
+    return Row(modifier = Modifier.fillMaxWidth(), spacing = 10, verticalAlignment = "start", wrap = true) {
+        Card(
+            outlined = true,
+            onClick = { onSelect("forked") },
+            modifier = Modifier
+                .width("48%")
+                .background(if (selectedStyle == "forked") "#172554" else "#0f172a")
+                .border(if (selectedStyle == "forked") "1.5px solid #3b82f6" else "1px solid #334155")
+                .borderRadius(10)
+                .padding(10),
+        ) {
+            Column(spacing = 6) {
+                Text(
+                    text = "Forked Clevis (2-Tab)",
+                    style = TextStyle.labelLarge,
+                    color = if (selectedStyle == "forked") "#ffffff" else "#cbd5e1",
+                )
+                Canvas(
+                    width = 210,
+                    height = 92,
+                    modifier = Modifier.fillMaxWidth().borderRadius(6).border("1px solid #1e293b"),
+                    draw = (ctx, canvas) => { drawHingeRefThumb(ctx, true, selectedStyle == "forked") },
+                )
+                Text(
+                    text = "Two flat metal tabs sandwich the neck wire in the middle (like a fork) and join at a rivet.",
+                    style = TextStyle.bodySmall,
+                    color = "#94a3b8",
+                )
+            }
+        }
+
+        Card(
+            outlined = true,
+            onClick = { onSelect("single") },
+            modifier = Modifier
+                .width("48%")
+                .background(if (selectedStyle == "single") "#172554" else "#0f172a")
+                .border(if (selectedStyle == "single") "1.5px solid #3b82f6" else "1px solid #334155")
+                .borderRadius(10)
+                .padding(10),
+        ) {
+            Column(spacing = 6) {
+                Text(
+                    text = "Single Flat Bar",
+                    style = TextStyle.labelLarge,
+                    color = if (selectedStyle == "single") "#ffffff" else "#cbd5e1",
+                )
+                Canvas(
+                    width = 210,
+                    height = 92,
+                    modifier = Modifier.fillMaxWidth().borderRadius(6).border("1px solid #1e293b"),
+                    draw = (ctx, canvas) => { drawHingeRefThumb(ctx, false, selectedStyle == "single") },
+                )
+                Text(
+                    text = "Neck wire sits directly under the wingnut, with a single flat harmonica arm behind it.",
+                    style = TextStyle.bodySmall,
+                    color = "#94a3b8",
+                )
+            }
+        }
+    }
+}
+
+fun drawAngleDiagram(ctx: Any, p: LatchParams) {
+    val w = 620.0
+    val h = 340.0
+    val overall = p.overallAcuteAngle
+    val bend = p.wireBendAngle
+    val hinge = computeHingeAngle(p)
+
+    ctx.fillStyle = "#0f172a"
+    ctx.fillRect(0, 0, w, h)
+    ctx.strokeStyle = "rgba(148,163,184,0.08)"
+    ctx.lineWidth = 1
+    var gx = 30.0
+    while (gx < w) {
+        ctx.beginPath()
+        ctx.moveTo(gx, 0)
+        ctx.lineTo(gx, h)
+        ctx.stroke()
+        gx = gx + 30.0
+    }
+    var gy = 30.0
+    while (gy < h) {
+        ctx.beginPath()
+        ctx.moveTo(0, gy)
+        ctx.lineTo(w, gy)
+        ctx.stroke()
+        gy = gy + 30.0
+    }
+
+    ctx.fillStyle = "#e2e8f0"
+    ctx.font = "700 12px system-ui, sans-serif"
+    ctx.fillText("Angle Geometry: Hinge Angle = Overall (Blue/Green Meet) + Wire Bend", 14, 22)
+
+    // Pivot at (285, 276), Harmonica arm goes RIGHT (+X, 0 deg)
+    val px = 285.0
+    val py = 276.0
+    val legLen = 96.0
+    val loopLen = 172.0
+
+    val hingeRad = hinge * DEG_TO_RAD_LOCAL
+    val bendX = px + legLen * Math.cos(hingeRad)
+    val bendY = py - legLen * Math.sin(hingeRad)
+
+    // Main padded neck loop runs UP-RIGHT at overallAcuteAngle above +X
+    val overallRad = overall * DEG_TO_RAD_LOCAL
+    val nx = bendX + loopLen * Math.cos(overallRad)
+    val ny = bendY - loopLen * Math.sin(overallRad)
+
+    // Extend the blue neck loop STRAIGHT DOWN-LEFT until it intersects y = py (green arm line)!
+    // Moving backwards along (-cos(overall), +sin(overall)):
+    val sinOv = Math.max(0.15, Math.sin(overallRad))
+    val tHit = (py - bendY) / sinOv
+    val ix = bendX - tHit * Math.cos(overallRad)
+    val iy = py
+
+    // Dashed BLUE extension line straight down-left to intersection (ix, iy)
+    ctx.strokeStyle = "#38bdf8"
+    ctx.setLineDash(listOf(6, 5))
+    ctx.lineWidth = 2.0
+    ctx.beginPath()
+    ctx.moveTo(bendX, bendY)
+    ctx.lineTo(ix, iy)
+    ctx.stroke()
+
+    // Dashed GREEN extension line straight left from pivot (px, py) to intersection (ix, iy)
+    ctx.strokeStyle = "#22c55e"
+    ctx.beginPath()
+    ctx.moveTo(px, py)
+    ctx.lineTo(ix, iy)
+    ctx.stroke()
+    ctx.setLineDash(listOf())
+
+    // Draw Harmonica Arm (solid green horizontal right from pivot)
+    ctx.strokeStyle = "#22c55e"
+    ctx.lineWidth = 8
+    ctx.lineCap = "round"
+    ctx.beginPath()
+    ctx.moveTo(px, py)
+    ctx.lineTo(px + 205, py)
+    ctx.stroke()
+    ctx.fillStyle = "#86efac"
+    ctx.font = "600 11px system-ui, sans-serif"
+    ctx.fillText("Harmonica arm", px + 70, py + 24)
+
+    // Draw Short Bare Neck Wire (solid amber, pivot -> bend)
+    ctx.strokeStyle = "#f59e0b"
+    ctx.lineWidth = 7
+    ctx.beginPath()
+    ctx.moveTo(px, py)
+    ctx.lineTo(bendX, bendY)
+    ctx.stroke()
+
+    // Draw Padded Neck Loop (solid blue with translucent sleeve, bend -> top)
+    ctx.strokeStyle = "rgba(203,213,225,0.28)"
+    ctx.lineWidth = 15
+    ctx.beginPath()
+    ctx.moveTo(bendX, bendY)
+    ctx.lineTo(nx, ny)
+    ctx.stroke()
+    ctx.strokeStyle = "#38bdf8"
+    ctx.lineWidth = 4.5
+    ctx.beginPath()
+    ctx.moveTo(bendX, bendY)
+    ctx.lineTo(nx, ny)
+    ctx.stroke()
+
+    // Key vertex markers
+    ctx.fillStyle = "#f8fafc"
+    ctx.beginPath(); ctx.arc(px, py, 5.5, 0, PI_VAL * 2.0); ctx.fill()
+    ctx.fillStyle = "#f87171"
+    ctx.beginPath(); ctx.arc(bendX, bendY, 5.0, 0, PI_VAL * 2.0); ctx.fill()
+    ctx.fillStyle = "#38bdf8"
+    ctx.beginPath(); ctx.arc(ix, iy, 4.5, 0, PI_VAL * 2.0); ctx.fill()
+
+    // 1. BLUE ARC at intersection (ix, iy): angle between extended green (+X, 0) and extended blue (-overallRad)
+    if (ix > 12.0 && ix < 560.0) {
+        ctx.strokeStyle = "#38bdf8"
+        ctx.lineWidth = 2.6
+        ctx.beginPath()
+        ctx.arc(ix, iy, 34, -overallRad, 0, false)
+        ctx.stroke()
+        ctx.fillStyle = "#38bdf8"
+        ctx.font = "700 12px system-ui, sans-serif"
+        ctx.fillText("Overall = " + Math.round(overall) + "°", ix - 68, iy + 22)
+    }
+
+    // 2. RED ARC at bend (bendX, bendY): triangle interior angle between
+    //    amber leg (going down-right: angle = PI - hingeRad in canvas coords, i.e. + (180 - hinge))
+    //    and dashed blue extension (going down-left: angle = PI - overallRad in canvas coords)
+    val angDownBlue = PI_VAL - overallRad
+    val angDownAmber = PI_VAL - hingeRad
+    ctx.strokeStyle = "#f87171"
+    ctx.lineWidth = 2.6
+    ctx.beginPath()
+    ctx.arc(bendX, bendY, 34, angDownAmber, angDownBlue, false)
+    ctx.stroke()
+    ctx.fillStyle = "#fca5a5"
+    ctx.font = "700 12px system-ui, sans-serif"
+    ctx.fillText("Bend = " + Math.round(bend) + "°", bendX - 104, bendY + 6)
+
+    // 3. AMBER ARC at pivot (px, py): Hinge angle between green arm (0) and amber leg (-hingeRad)
+    ctx.strokeStyle = "#f59e0b"
+    ctx.lineWidth = 2.6
+    ctx.beginPath()
+    ctx.arc(px, py, 42, -hingeRad, 0, false)
+    ctx.stroke()
+    ctx.fillStyle = "#fbbf24"
+    ctx.font = "700 12px system-ui, sans-serif"
+    ctx.fillText("Hinge = " + Math.round(hinge) + "°", px + 34, py - 38)
+
+    // Formula summary box (top-right)
+    ctx.fillStyle = "#1e293b"
+    ctx.strokeStyle = "#334155"
+    ctx.lineWidth = 1.5
+    ctx.fillRect(384, 42, 222, 120)
+    ctx.strokeRect(384, 42, 222, 120)
+    ctx.fillStyle = "#94a3b8"
+    ctx.font = "600 11px system-ui, sans-serif"
+    ctx.fillText("Calculated Latch Angle", 398, 63)
+    ctx.fillStyle = "#fbbf24"
+    ctx.font = "800 22px system-ui, sans-serif"
+    ctx.fillText("" + Math.round(hinge * 10.0) / 10.0 + "° at hinge", 398, 92)
+    ctx.fillStyle = "#cbd5e1"
+    ctx.font = "11px system-ui, sans-serif"
+    ctx.fillText("${Math.round(overall)}° overall + ${Math.round(bend)}° wire bend", 398, 114)
+    ctx.fillStyle = "#94a3b8"
+    ctx.fillText("Triangle exterior-angle rule:", 398, 134)
+    ctx.fillText("Overall + Bend = Hinge angle", 398, 150)
+}
+
+component fun HelpDiagramsPanel(
+    params: LatchParams,
+    activeField: String,
+    diagramTab: String,
+    onTabChange: (String) -> Unit,
+    onSelectField: (String) -> Unit,
+) {
+    val labels: List<String> = if (params.holderStyle == "forked") listOf("A", "B", "C", "D") else listOf("A", "B", "C")
+    val caliperTabText = if (params.holderStyle == "forked") "Caliper Guide (A-D)" else "Caliper Guide (A-C)"
+
+    return Card(
+        outlined = true,
+        modifier = Modifier.fillMaxWidth().background("#111827").border("1px solid #1f2937").borderRadius(14).padding(16),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth(), spacing = 12) {
+            Row(modifier = Modifier.fillMaxWidth(), spacing = 8, verticalAlignment = "center", horizontalArrangement = "spaceBetween", wrap = true) {
+                Text(text = "Measurement Help Diagrams", style = TextStyle.titleMedium, color = "#f8fafc")
+                Row(spacing = 6) {
+                    Button(
+                        text = caliperTabText,
+                        onClick = { onTabChange("caliper") },
+                        modifier = Modifier
+                            .padding("6px 12px")
+                            .borderRadius(8)
+                            .background(if (diagramTab == "caliper") "#2563eb" else "#1e293b")
+                            .color(if (diagramTab == "caliper") "#ffffff" else "#94a3b8")
+                            .border("1px solid #334155"),
+                    )
+                    Button(
+                        text = "Angle & Bend Math",
+                        onClick = { onTabChange("angle") },
+                        modifier = Modifier
+                            .padding("6px 12px")
+                            .borderRadius(8)
+                            .background(if (diagramTab == "angle") "#2563eb" else "#1e293b")
+                            .color(if (diagramTab == "angle") "#ffffff" else "#94a3b8")
+                            .border("1px solid #334155"),
+                    )
+                }
+            }
+
+            Canvas(
+                width = 620,
+                height = 340,
+                modifier = Modifier.fillMaxWidth().borderRadius(10).border("1px solid #1e293b"),
+                draw = (ctx, canvas) => {
+                    if (diagramTab == "angle") {
+                        drawAngleDiagram(ctx, params)
+                    } else {
+                        drawCaliperDiagram(ctx, params, activeField)
+                    }
+                },
+            )
+
+            if (diagramTab != "angle") {
+                Row(modifier = Modifier.fillMaxWidth(), spacing = 6, wrap = true) {
+                    Button(
+                        text = "Show All",
+                        onClick = { onSelectField("") },
+                        modifier = Modifier
+                            .padding("4px 10px")
+                            .borderRadius(6)
+                            .background(if (activeField == "") "#334155" else "#0f172a")
+                            .color("#e2e8f0")
+                            .border("1px solid #334155"),
+                    )
+                    for (lbl in labels) {
+                        Button(
+                            text = lbl,
+                            onClick = {
+                                onTabChange("caliper")
+                                onSelectField(lbl)
+                            },
+                            modifier = Modifier
+                                .padding("4px 10px")
+                                .borderRadius(6)
+                                .background(if (activeField == lbl) "#2563eb" else "#0f172a")
+                                .color("#f8fafc")
+                                .border("1px solid #334155"),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

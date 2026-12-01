@@ -1,0 +1,427 @@
+// Harmonica Holder Latch STL Generator — Written in Jalvin for GitHub Pages
+
+import @jalvin/runtime.*
+import @jalvin/ui.Scaffold
+import @jalvin/ui.TopBar
+import @jalvin/ui.Column
+import @jalvin/ui.Row
+import @jalvin/ui.Box
+import @jalvin/ui.Card
+import @jalvin/ui.Text
+import @jalvin/ui.Button
+import @jalvin/ui.Input
+import @jalvin/ui.Divider
+import @jalvin/ui.Modifier
+import @jalvin/ui.TextStyle
+import src.models.LatchConfig.LatchParams
+import src.models.LatchConfig.GeneratedMesh
+import src.models.LatchConfig.computeHingeAngle
+import src.models.LatchConfig.presetSingleBar
+import src.models.LatchConfig.presetForkedClevis
+import src.models.LatchConfig.buildStlFilename
+import src.models.LatchConfig.updateParamField
+import src.services.StlGenerator.generateMeshForParams
+import src.services.StlGenerator.triggerStlDownload
+import src.components.HelpDiagrams.HelpDiagramsPanel
+import src.components.HelpDiagrams.HingeReferencePicker
+import src.components.Preview3D.Preview3DPanel
+
+fun injectAppStyles() {
+    try {
+        val doc: Any = document
+        if (doc.getElementById("harmonica-studio-styles") == null) {
+            val styleEl: Any = doc.createElement("style")
+            styleEl.id = "harmonica-studio-styles"
+            styleEl.textContent = """
+                html, body {
+                    margin: 0;
+                    padding: 0;
+                    background: #0b1120 !important;
+                    color: #f1f5f9;
+                    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+                    -webkit-font-smoothing: antialiased;
+                }
+                input {
+                    background: #0f172a !important;
+                    color: #f8fafc !important;
+                    border: 1px solid #334155 !important;
+                    border-radius: 8px !important;
+                    padding: 8px 10px !important;
+                    font-size: 0.9rem !important;
+                }
+                input:focus {
+                    border-color: #3b82f6 !important;
+                    box-shadow: 0 0 0 3px rgba(59,130,246,0.22) !important;
+                }
+                label {
+                    color: #cbd5e1 !important;
+                    font-size: 0.78rem !important;
+                    font-weight: 600 !important;
+                }
+                button {
+                    font-weight: 600;
+                    font-size: 0.82rem;
+                    transition: opacity 0.15s ease, transform 0.1s ease;
+                }
+                button:hover {
+                    opacity: 0.92;
+                }
+                button:active {
+                    transform: scale(0.98);
+                }
+                canvas {
+                    max-width: 100%;
+                    height: auto !important;
+                }
+            """
+            doc.head.appendChild(styleEl)
+        }
+    } catch (e: Any) {}
+}
+
+fun parseDoubleOr(raw: String, fallback: Double): Double {
+    val numCls: Any = Number
+    val n: Double = numCls.parseFloat(raw)
+    if (numCls.isNaN(n)) {
+        return fallback
+    }
+    return n
+}
+
+component fun ParamField(
+    badge: String,
+    badgeColor: String,
+    label: String,
+    hint: String,
+    value: Double,
+    onChange: (Double) -> Unit,
+    onHighlight: () -> Unit,
+) {
+    return Column(modifier = Modifier.width("48%").padding("2px 0"), spacing = 4) {
+        Row(spacing = 6, verticalAlignment = "center") {
+            Button(
+                text = badge,
+                onClick = onHighlight,
+                modifier = Modifier
+                    .padding("2px 7px")
+                    .borderRadius(999)
+                    .background("#0f172a")
+                    .color(badgeColor)
+                    .border("1.5px solid " + badgeColor),
+            )
+            Text(text = label, style = TextStyle.labelMedium, color = "#e2e8f0")
+        }
+        Input(
+            value = "" + value,
+            type = "number",
+            onValueChange = { v -> onChange(parseDoubleOr(v, value)) },
+            onFocus = onHighlight,
+            supportingText = hint,
+        )
+    }
+}
+
+component fun ToggleChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    return Button(
+        text = label,
+        onClick = onClick,
+        modifier = Modifier
+            .padding("7px 12px")
+            .borderRadius(8)
+            .background(if (selected) "#2563eb" else "#0f172a")
+            .color(if (selected) "#ffffff" else "#94a3b8")
+            .border(if (selected) "1px solid #3b82f6" else "1px solid #334155"),
+    )
+}
+
+component fun HarmonicaLatchApp() {
+    injectAppStyles()
+
+    val paramsState: Any = rememberMutableStateOf(presetForkedClevis())
+    val activeField: Any = rememberMutableStateOf("")
+    val diagramTab: Any = rememberMutableStateOf("caliper")
+    val downloadMsg: Any = rememberMutableStateOf("")
+
+    val p: LatchParams = paramsState.value
+    val mesh: GeneratedMesh = generateMeshForParams(p)
+    val filename: String = buildStlFilename(p)
+    val hingeDeg: Double = computeHingeAngle(p)
+    val updateParams = { next: LatchParams ->
+        paramsState.value = next
+        downloadMsg.value = ""
+    }
+
+    return Scaffold(
+        modifier = Modifier.fillMaxSize().background("#0b1120"),
+        topBar = TopBar(
+            title = "Harmonica Holder Latch Studio",
+            modifier = Modifier.background("#111827").color("#f8fafc").border("0px solid transparent"),
+            actions = Row(spacing = 8, verticalAlignment = "center") {
+                Button(
+                    text = "Preset: Holder #1 (Single-Bar)",
+                    onClick = { updateParams(presetSingleBar()) },
+                    modifier = Modifier.padding("6px 10px").borderRadius(8).background("#1e293b").color("#cbd5e1").border("1px solid #334155"),
+                )
+                Button(
+                    text = "Preset: Holder #2 (Forked)",
+                    onClick = { updateParams(presetForkedClevis()) },
+                    modifier = Modifier.padding("6px 10px").borderRadius(8).background("#1e293b").color("#cbd5e1").border("1px solid #334155"),
+                )
+            },
+        ),
+    ) {
+        Box(modifier = Modifier.fillMaxWidth().padding("20px 16px 48px 16px")) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding("0px 4px"),
+                spacing = 18,
+            ) {
+                // Intro Banner
+                Card(
+                    outlined = true,
+                    modifier = Modifier.fillMaxWidth().background("#111827").border("1px solid #1f2937").borderRadius(14).padding(16),
+                ) {
+                    Row(modifier = Modifier.fillMaxWidth(), spacing = 16, verticalAlignment = "center", horizontalArrangement = "spaceBetween", wrap = true) {
+                        Column(spacing = 4) {
+                            Text(
+                                text = "100% 3D-Printed Angle Latch Generator (PLA, Zero Hardware, Zero Supports)",
+                                style = TextStyle.titleMedium,
+                                color = "#f8fafc",
+                            )
+                            Text(
+                                text = "Enter your caliper measurements below, check the help diagrams, and download a verified watertight .STL ready to slice.",
+                                style = TextStyle.bodySmall,
+                                color = "#94a3b8",
+                            )
+                        }
+                        Row(spacing = 8, wrap = true) {
+                            val sideUpper = if (p.side == "left") "LEFT" else "RIGHT"
+                            Button(
+                                text = "Download STL (" + sideUpper + ")",
+                                onClick = {
+                                    triggerStlDownload(mesh.triangles, filename)
+                                    downloadMsg.value = "Downloaded " + filename
+                                },
+                                modifier = Modifier.padding("10px 18px").borderRadius(10).background("#16a34a").color("#ffffff").border("1px solid #22c55e"),
+                            )
+                            if (p.latchStyle != "fit_gauge") {
+                                val otherSide = if (p.side == "right") "left" else "right"
+                                val otherUpper = if (otherSide == "left") "LEFT" else "RIGHT"
+                                Button(
+                                    text = "Download " + otherUpper + " Mirror",
+                                    onClick = {
+                                        val otherP: LatchParams = updateParamField(p, "side", otherSide, 0.0)
+                                        val otherMesh: GeneratedMesh = generateMeshForParams(otherP)
+                                        val otherName: String = buildStlFilename(otherP)
+                                        triggerStlDownload(otherMesh.triangles, otherName)
+                                        downloadMsg.value = "Downloaded " + otherName
+                                    },
+                                    modifier = Modifier.padding("10px 14px").borderRadius(10).background("#1e293b").color("#e2e8f0").border("1px solid #334155"),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Main 2-Column Workspace (verticalAlignment="start" pins both columns to the top!)
+                Row(modifier = Modifier.fillMaxWidth(), spacing = 18, verticalAlignment = "start", wrap = true) {
+                    // LEFT COLUMN: Parameters Form
+                    Column(modifier = Modifier.width("460px").flex(1), spacing = 14) {
+                        // Holder & Mechanism Selectors
+                        Card(
+                            outlined = true,
+                            modifier = Modifier.fillMaxWidth().background("#111827").border("1px solid #1f2937").borderRadius(14).padding(16),
+                        ) {
+                            Column(modifier = Modifier.fillMaxWidth(), spacing = 12) {
+                                Text(text = "1. Holder Type & Latch Style", style = TextStyle.titleMedium, color = "#f8fafc")
+
+                                Text(text = "Hinge Construction (click the one that matches your holder)", style = TextStyle.labelMedium, color = "#94a3b8")
+                                HingeReferencePicker(
+                                    selectedStyle = p.holderStyle,
+                                    onSelect = { style -> updateParams(updateParamField(p, "holderStyle", style, 0.0)) },
+                                )
+
+                                Text(text = "3D-Printed Latch Mechanism (both 100% printed, zero metal hardware)", style = TextStyle.labelMedium, color = "#94a3b8")
+                                Row(spacing = 8, wrap = true) {
+                                    ToggleChip(
+                                        label = "Auto-Latch (1-Piece Flex Arm)",
+                                        selected = p.latchStyle == "hd_auto",
+                                        onClick = { updateParams(updateParamField(p, "latchStyle", "hd_auto", 0.0)) },
+                                    )
+                                    ToggleChip(
+                                        label = "Flip-Gate (Solid Pivot Lock)",
+                                        selected = p.latchStyle == "flip_gate",
+                                        onClick = { updateParams(updateParamField(p, "latchStyle", "flip_gate", 0.0)) },
+                                    )
+                                }
+                                Text(
+                                    text = if (p.latchStyle == "hd_auto") "Clicks into place automatically using a thick built-in PLA flex arm + 74° overload-clutch ramp. Flick thumb pad to drop." else "Zero flexing plastic parts: chunky 6 mm solid pivoting gate + press-fit cap. Flip closed/open with your thumb for extreme abuse.",
+                                    style = TextStyle.bodySmall,
+                                    color = "#94a3b8",
+                                )
+
+                                Text(text = "Side (while wearing holder)", style = TextStyle.labelMedium, color = "#94a3b8")
+                                Row(spacing = 8) {
+                                    ToggleChip(
+                                        label = "Right Side",
+                                        selected = p.side == "right",
+                                        onClick = { updateParams(updateParamField(p, "side", "right", 0.0)) },
+                                    )
+                                    ToggleChip(
+                                        label = "Left Side",
+                                        selected = p.side == "left",
+                                        onClick = { updateParams(updateParamField(p, "side", "left", 0.0)) },
+                                    )
+                                }
+                            }
+                        }
+
+                        // Caliper Dimensions Card (Only 3-4 essential measurements!)
+                        Card(
+                            outlined = true,
+                            modifier = Modifier.fillMaxWidth().background("#111827").border("1px solid #1f2937").borderRadius(14).padding(16),
+                        ) {
+                            Column(modifier = Modifier.fillMaxWidth(), spacing = 10) {
+                                Text(
+                                    text = if (p.holderStyle == "forked") "2. Caliper Measurements — Just 4 Numbers (mm)" else "2. Caliper Measurements — Just 3 Numbers (mm)",
+                                    style = TextStyle.titleMedium,
+                                    color = "#f8fafc",
+                                )
+                                Text(
+                                    text = "Click any letter badge or input to spotlight it on the diagram. Wire length, rivet clearance, and fit tolerances are handled automatically.",
+                                    style = TextStyle.bodySmall,
+                                    color = "#94a3b8",
+                                )
+
+                                Row(modifier = Modifier.fillMaxWidth(), spacing = 10, wrap = true) {
+                                    ParamField(
+                                        badge = "A", badgeColor = "#fbbf24",
+                                        label = "Bolt Diameter", hint = "Bare thread OD (e.g. 4.0 or 5.0)",
+                                        value = p.boltDia,
+                                        onChange = { v -> updateParams(updateParamField(p, "boltDia", "", v)) },
+                                        onHighlight = { diagramTab.value = "caliper"; activeField.value = "A" },
+                                    )
+                                    ParamField(
+                                        badge = "B", badgeColor = "#38bdf8",
+                                        label = "Neck Wire Dia.", hint = "Bare round wire near pivot",
+                                        value = p.wireDia,
+                                        onChange = { v -> updateParams(updateParamField(p, "wireDia", "", v)) },
+                                        onHighlight = { diagramTab.value = "caliper"; activeField.value = "B" },
+                                    )
+                                    ParamField(
+                                        badge = "C", badgeColor = "#c084fc",
+                                        label = "Arm Bar Height", hint = "Vertical width of flat metal arm",
+                                        value = p.armHeight,
+                                        onChange = { v -> updateParams(updateParamField(p, "armHeight", "", v)) },
+                                        onHighlight = { diagramTab.value = "caliper"; activeField.value = "C" },
+                                    )
+                                    if (p.holderStyle == "forked") {
+                                        ParamField(
+                                            badge = "D", badgeColor = "#f472b6",
+                                            label = "Fork Outer Width", hint = "Outer-to-outer across both tabs",
+                                            value = p.forkTotalThick,
+                                            onChange = { v -> updateParams(updateParamField(p, "forkTotalThick", "", v)) },
+                                            onHighlight = { diagramTab.value = "caliper"; activeField.value = "D" },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Angle Calculator Card
+                        Card(
+                            outlined = true,
+                            modifier = Modifier.fillMaxWidth().background("#111827").border("1px solid #1f2937").borderRadius(14).padding(16),
+                        ) {
+                            Column(modifier = Modifier.fillMaxWidth(), spacing = 10) {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = "spaceBetween", verticalAlignment = "center") {
+                                    Text(text = "3. Playing Angle Calculator (°)", style = TextStyle.titleMedium, color = "#f8fafc")
+                                    Text(text = "Hinge: ${Math.round(hingeDeg * 10.0) / 10.0}°", style = TextStyle.titleSmall, color = "#fbbf24")
+                                }
+                                Text(
+                                    text = "Keep Overarching Acute Angle constant across different holders, and adjust Wire Bend Angle for each holder's chest bend.",
+                                    style = TextStyle.bodySmall,
+                                    color = "#94a3b8",
+                                )
+                                Row(modifier = Modifier.fillMaxWidth(), spacing = 10, wrap = true) {
+                                    ParamField(
+                                        badge = "H1", badgeColor = "#38bdf8",
+                                        label = "Overarching Angle", hint = "Chest rails to arm (71° default)",
+                                        value = p.overallAcuteAngle,
+                                        onChange = { v -> updateParams(updateParamField(p, "overallAcuteAngle", "", v)) },
+                                        onHighlight = { diagramTab.value = "angle"; activeField.value = "H" },
+                                    )
+                                    ParamField(
+                                        badge = "H2", badgeColor = "#f87171",
+                                        label = "Neck Wire Bend", hint = "Wire bend near hinge (44°-55°)",
+                                        value = p.wireBendAngle,
+                                        onChange = { v -> updateParams(updateParamField(p, "wireBendAngle", "", v)) },
+                                        onHighlight = { diagramTab.value = "angle"; activeField.value = "H" },
+                                    )
+                                }
+                            }
+                        }
+
+                        // Mesh Audit & Print Info Card
+                        Card(
+                            outlined = true,
+                            modifier = Modifier.fillMaxWidth().background("#111827").border("1px solid #1f2937").borderRadius(14).padding(16),
+                        ) {
+                            Column(modifier = Modifier.fillMaxWidth(), spacing = 6) {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = "spaceBetween", verticalAlignment = "center") {
+                                    Text(text = "Mesh Audit & Print Specs", style = TextStyle.titleSmall, color = "#f8fafc")
+                                    Text(
+                                        text = if (mesh.stats.watertight) "WATERTIGHT MANIFOLD ✓" else "CHECK GEOMETRY (${mesh.stats.openEdges})",
+                                        style = TextStyle.labelMedium,
+                                        color = if (mesh.stats.watertight) "#4ade80" else "#f87171",
+                                    )
+                                }
+                                Text(
+                                    text = "File: ${filename}",
+                                    style = TextStyle.bodySmall,
+                                    color = "#cbd5e1",
+                                )
+                                Text(
+                                    text = "Size: ${mesh.stats.sizeX} × ${mesh.stats.sizeY} × ${mesh.stats.sizeZ} mm  •  ~${mesh.stats.plaGrams}g PLA  •  ${mesh.stats.triangleCount} triangles",
+                                    style = TextStyle.bodySmall,
+                                    color = "#94a3b8",
+                                )
+                                Text(
+                                    text = "Recommended PLA slicing: Flat on bed (0% supports), 0.2 mm layers, 4-5 walls, 100% infill, +5°C nozzle temp for max toughness.",
+                                    style = TextStyle.bodySmall,
+                                    color = "#94a3b8",
+                                )
+                                if (downloadMsg.value.length > 0) {
+                                    Text(text = downloadMsg.value, style = TextStyle.labelMedium, color = "#4ade80")
+                                }
+                                for (w in mesh.stats.warnings) {
+                                    Text(text = "Warning: " + w, style = TextStyle.bodySmall, color = "#fbbf24")
+                                }
+                            }
+                        }
+                    }
+
+                    // RIGHT COLUMN: Live 3D STL Preview + Interactive Measurement Help Diagrams
+                    Column(modifier = Modifier.width("540px").flex(1), spacing = 16) {
+                        Preview3DPanel(mesh = mesh, params = p)
+                        HelpDiagramsPanel(
+                            params = p,
+                            activeField = activeField.value,
+                            diagramTab = diagramTab.value,
+                            onTabChange = { t -> diagramTab.value = t },
+                            onSelectField = { f -> activeField.value = f },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+fun main() {
+    injectAppStyles()
+    println("Harmonica Holder Latch Studio (Jalvin) ready")
+}
