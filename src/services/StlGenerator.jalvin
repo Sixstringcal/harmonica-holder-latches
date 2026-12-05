@@ -8,6 +8,7 @@ import src.models.LatchConfig.MeshStats
 import src.models.LatchConfig.GeneratedMesh
 import src.models.LatchConfig.computeHingeAngle
 import src.models.LatchConfig.computedForkTabThick
+import src.models.LatchConfig.computedWireYOffset
 import src.services.stlBinary.downloadBinaryStl
 
 val DEG_TO_RAD: Double = 3.141592653589793 / 180.0
@@ -17,6 +18,22 @@ fun clampNum(v: Double, lo: Double, hi: Double): Double {
     if (v < lo) { return lo }
     if (v > hi) { return hi }
     return v
+}
+
+fun normDeg(deg: Double): Double {
+    var a: Double = deg % 360.0
+    if (a < 0.0) { a = a + 360.0 }
+    return a
+}
+
+fun angularProgress(a: Double, aStart: Double, aEnd: Double): Double {
+    var span: Double = (aEnd - aStart) % 360.0
+    if (span < 0.0) { span = span + 360.0 }
+    if (span < 0.00001) { return 0.0 }
+    var prog: Double = (a - aStart) % 360.0
+    if (prog < 0.0) { prog = prog + 360.0 }
+    if (prog > 0.5 * (span + 360.0)) { return 0.0 }
+    return clampNum(prog / span, 0.0, 1.0)
 }
 
 fun polarPt(r: Double, deg: Double): Any {
@@ -356,7 +373,7 @@ fun addWireChannelStrip(
     xWireEnd: Double,
     degLo: Double,
     degHi: Double,
-    zTrans: Double,
+    zHubEdge: Double,
     zChan: Double,
 ) {
     val steps = collectAngleSteps(thetas, degLo, degHi)
@@ -366,11 +383,14 @@ fun addWireChannelStrip(
         val a1: Double = steps[si][1]
         val p0 = polarPt(rHub, a0)
         val p1 = polarPt(rHub, a1)
-        val q0 = listOf(xTrans, p0[1])
-        val q1 = listOf(xTrans, p1[1])
-        val r0 = listOf(xWireEnd, p0[1])
-        val r1 = listOf(xWireEnd, p1[1])
-        m.addQuad("wt", p0, q0, q1, p1, zTrans, zTrans, zTrans, zTrans)
+        val y0 = xTrans * Math.tan(a0 * DEG_TO_RAD)
+        val y1 = xTrans * Math.tan(a1 * DEG_TO_RAD)
+        val q0 = listOf(xTrans, y0)
+        val q1 = listOf(xTrans, y1)
+        val r0 = listOf(xWireEnd, y0)
+        val r1 = listOf(xWireEnd, y1)
+        // Smooth sloped buttress transition from hub (zHubEdge) to channel height (zChan)
+        m.addQuad("wt", p0, q0, q1, p1, zHubEdge, zChan, zChan, zHubEdge)
         m.addQuad("wc_" + zChan, q0, r0, r1, q1, zChan, zChan, zChan, zChan)
         si = si + 1
     }
@@ -407,30 +427,21 @@ fun buildHeavyDutyLatch(p: LatchParams): Any {
     val m = Mesh25D()
     val hingeDeg = computeHingeAngle(p)
     val isForked = p.holderStyle == "forked"
-    val clearance = 0.4
+    val boltClearance = 0.8
+    val wireClearance = 0.85
     val forkTabThick = computedForkTabThick(p)
 
-    val rBolt = (p.boltDia + clearance) / 2.0
+    val rBolt = (p.boltDia + boltClearance) / 2.0
     val rHub = clampNum(rBolt + 8.5, 10.8, 13.0)
     // Universal safe hub thickness (fits all standard wingnut bolts cleanly)
     val zHub = 3.2
 
     val zWireFloor = if (isForked) (zHub + forkTabThick - 0.1) else (zHub - 0.6)
-    val zWireWall = if (isForked) (zHub + p.forkTotalThick + 1.2) else (zHub + p.wireDia + 1.6)
+    val zWireWall = if (isForked) (zHub + p.forkTotalThick + 1.0) else (zHub + p.wireDia + 1.6)
     val zStop = if (isForked) (zHub + p.forkTotalThick + 1.8) else (zHub + p.wireDia * 0.6 + 4.4)
     val zBeam = 2.2
     val zTooth = zStop - 0.3
     val zTab = if (isForked) (zHub + 0.8) else 4.6
-
-    val wireSlotW = p.wireDia + clearance * 0.5
-    val wyIn = wireSlotW / 2.0
-    val wyOut = clampNum(wyIn + 3.8, wyIn + 2.8, rHub - 1.0)
-    val thWyIn = Math.asin(wyIn / rHub) * RAD_TO_DEG
-    val thWyOut = Math.asin(wyOut / rHub) * RAD_TO_DEG
-
-    // Universal safe wire clip length (24.5 mm from pivot -> clears even short wire bends!)
-    val xTrans = rHub + 1.4
-    val xWireEnd = 24.5
 
     // Universal safe contact band (20.5..31.5 mm -> clears pivot hub AND fork rivets!)
     val rInnerFeat = 20.5
@@ -442,7 +453,39 @@ fun buildHeavyDutyLatch(p: LatchParams): Any {
     val barHalfDeg = Math.atan2(p.armHeight / 2.0, rContactMid) * RAD_TO_DEG
     val thStopFace = hingeDeg - barHalfDeg - 1.8
     val thStopBack = thStopFace - 13.0
-    val thBridgeStart = thStopBack - 15.0
+
+    // Asymmetric tangent-offset wire channel (supports looped and centered wires)
+    val yWireCenter = computedWireYOffset(p)
+    val wireSlotW = p.wireDia + wireClearance
+    val wyHalf = wireSlotW / 2.0
+    val wallThick = 4.0
+    val yInnerLo = yWireCenter - wyHalf
+    val yInnerHi = yWireCenter + wyHalf
+    val yOuterLo = yInnerLo - wallThick
+    val yOuterHi = yInnerHi + wallThick
+
+    // Shortened clip length (21.5 mm from pivot -> stops cleanly before the wire chest bend)
+    val xWireEnd = 21.5
+    var xTrans = rHub + 2.0
+    val maxRawHi = thStopBack - 7.0
+    if (yOuterHi > 0.0 && maxRawHi > 15.0) {
+        val minXForAngle = yOuterHi / Math.tan(maxRawHi * DEG_TO_RAD)
+        if (minXForAngle > xTrans) {
+            xTrans = clampNum(minXForAngle, rHub + 2.0, xWireEnd - 4.0)
+        }
+    }
+
+    val rawOuterLo = Math.atan2(yOuterLo, xTrans) * RAD_TO_DEG
+    val rawInnerLo = Math.atan2(yInnerLo, xTrans) * RAD_TO_DEG
+    val rawInnerHi = Math.atan2(yInnerHi, xTrans) * RAD_TO_DEG
+    val rawOuterHi = Math.atan2(yOuterHi, xTrans) * RAD_TO_DEG
+    val thOuterLo = normDeg(rawOuterLo)
+    val thInnerLo = normDeg(rawInnerLo)
+    val thInnerHi = normDeg(rawInnerHi)
+    val thOuterHi = normDeg(rawOuterHi)
+    val thWireMid = normDeg(Math.atan2(yWireCenter, xTrans) * RAD_TO_DEG)
+
+    val thBridgeStart = clampNum(thStopBack - 15.0, rawOuterHi + 3.0, thStopBack - 3.0)
 
     val thClutchBase = hingeDeg + barHalfDeg - 1.2
     val thToothCrest0 = thClutchBase + 4.5
@@ -458,9 +501,8 @@ fun buildHeavyDutyLatch(p: LatchParams): Any {
     val thRootEnd = thRootStart + 18.0
 
     val keyAngles: Any = listOf(
-        0.0,
-        thWyIn, thWyOut,
-        360.0 - thWyIn, 360.0 - thWyOut,
+        thWireMid,
+        thOuterLo, thInnerLo, thInnerHi, thOuterHi,
         thBridgeStart, thStopBack, thStopFace,
         thClutchBase, thToothCrest0, thToothCrest1, thTabEnd, thRampEnd,
         thRootStart, thRootEnd,
@@ -476,18 +518,27 @@ fun buildHeavyDutyLatch(p: LatchParams): Any {
         i = i + 1
     }
 
-    addWireChannelStrip(m, thetas, rHub, xTrans, xWireEnd, 360.0 - thWyOut, 360.0 - thWyIn, zHub, zWireWall)
-    addWireChannelStrip(m, thetas, rHub, xTrans, xWireEnd, 360.0 - thWyIn, thWyIn, zHub, zWireFloor)
-    addWireChannelStrip(m, thetas, rHub, xTrans, xWireEnd, thWyIn, thWyOut, zHub, zWireWall)
+    addWireChannelStrip(m, thetas, rHub, xTrans, xWireEnd, thOuterLo, thInnerLo, zHub, zWireWall)
+    addWireChannelStrip(m, thetas, rHub, xTrans, xWireEnd, thInnerLo, thInnerHi, zHub, zWireFloor)
+    addWireChannelStrip(m, thetas, rHub, xTrans, xWireEnd, thInnerHi, thOuterHi, zHub, zWireWall)
 
-    val rGusset = rHub + 6.0
-    val gusSteps = collectAngleSteps(thetas, thWyOut, thBridgeStart)
-    i = 0
-    while (i < gusSteps.length) {
-        val a0: Double = gusSteps[i][0]
-        val a1: Double = gusSteps[i][1]
-        m.addQuad("gus", polarPt(rHub, a0), polarPt(rGusset, a0), polarPt(rGusset, a1), polarPt(rHub, a1), zHub, zHub, zHub, zHub)
-        i = i + 1
+    val rGusset = clampNum(rHub + 6.0, rHub + 4.5, rInnerFeat - 1.5)
+    val gusSteps = collectAngleSteps(thetas, thOuterHi, thBridgeStart)
+    if (gusSteps.length > 0) {
+        val aGusStart: Double = gusSteps[0][0]
+        val aGusEnd: Double = gusSteps[gusSteps.length - 1][1]
+        val rQHi = xTrans / Math.cos(aGusStart * DEG_TO_RAD)
+        i = 0
+        while (i < gusSteps.length) {
+            val a0: Double = gusSteps[i][0]
+            val a1: Double = gusSteps[i][1]
+            val t0 = angularProgress(a0, aGusStart, aGusEnd)
+            val t1 = angularProgress(a1, aGusStart, aGusEnd)
+            val r0 = rQHi + t0 * (rGusset - rQHi)
+            val r1 = rQHi + t1 * (rGusset - rQHi)
+            m.addQuad("gus", polarPt(rHub, a0), polarPt(r0, a0), polarPt(r1, a1), polarPt(rHub, a1), zHub, zHub, zHub, zHub)
+            i = i + 1
+        }
     }
 
     val stopSteps = collectAngleSteps(thetas, thBridgeStart, thStopFace)
@@ -560,25 +611,18 @@ fun buildFlipGatePlate(p: LatchParams): Any {
     val mA = Mesh25D()
     val hingeDeg = computeHingeAngle(p)
     val isForked = p.holderStyle == "forked"
-    val clearance = 0.4
+    val boltClearance = 0.8
+    val wireClearance = 0.85
+    val gateClearance = 0.4
     val forkTabThick = computedForkTabThick(p)
 
-    val rBolt = (p.boltDia + clearance) / 2.0
+    val rBolt = (p.boltDia + boltClearance) / 2.0
     val rHub = clampNum(rBolt + 8.5, 10.8, 13.0)
     val zHub = 3.2
 
     val zWireFloor = if (isForked) (zHub + forkTabThick - 0.1) else (zHub - 0.6)
-    val zWireWall = if (isForked) (zHub + p.forkTotalThick + 1.2) else (zHub + p.wireDia + 1.6)
+    val zWireWall = if (isForked) (zHub + p.forkTotalThick + 1.0) else (zHub + p.wireDia + 1.6)
     val zStop = if (isForked) (zHub + p.forkTotalThick + 1.8) else (zHub + p.wireDia * 0.6 + 4.4)
-
-    val wireSlotW = p.wireDia + clearance * 0.5
-    val wyIn = wireSlotW / 2.0
-    val wyOut = clampNum(wyIn + 3.8, wyIn + 2.8, rHub - 1.0)
-    val thWyIn = Math.asin(wyIn / rHub) * RAD_TO_DEG
-    val thWyOut = Math.asin(wyOut / rHub) * RAD_TO_DEG
-
-    val xTrans = rHub + 1.4
-    val xWireEnd = 24.5
 
     val rInner = 20.5
     val rOuter = 33.5
@@ -587,16 +631,46 @@ fun buildFlipGatePlate(p: LatchParams): Any {
     val barHalfDeg = Math.atan2(p.armHeight / 2.0, rMid) * RAD_TO_DEG
     val thStopFace = hingeDeg - barHalfDeg - 1.5
     val thStopBack = thStopFace - 13.0
-    val thBridgeStart = thStopBack - 15.0
+
+    // Asymmetric tangent-offset wire channel (supports looped and centered wires)
+    val yWireCenter = computedWireYOffset(p)
+    val wireSlotW = p.wireDia + wireClearance
+    val wyHalf = wireSlotW / 2.0
+    val wallThick = 4.0
+    val yInnerLo = yWireCenter - wyHalf
+    val yInnerHi = yWireCenter + wyHalf
+    val yOuterLo = yInnerLo - wallThick
+    val yOuterHi = yInnerHi + wallThick
+
+    val xWireEnd = 21.5
+    var xTrans = rHub + 2.0
+    val maxRawHi = thStopBack - 7.0
+    if (yOuterHi > 0.0 && maxRawHi > 15.0) {
+        val minXForAngle = yOuterHi / Math.tan(maxRawHi * DEG_TO_RAD)
+        if (minXForAngle > xTrans) {
+            xTrans = clampNum(minXForAngle, rHub + 2.0, xWireEnd - 4.0)
+        }
+    }
+
+    val rawOuterLo = Math.atan2(yOuterLo, xTrans) * RAD_TO_DEG
+    val rawInnerLo = Math.atan2(yInnerLo, xTrans) * RAD_TO_DEG
+    val rawInnerHi = Math.atan2(yInnerHi, xTrans) * RAD_TO_DEG
+    val rawOuterHi = Math.atan2(yOuterHi, xTrans) * RAD_TO_DEG
+    val thOuterLo = normDeg(rawOuterLo)
+    val thInnerLo = normDeg(rawInnerLo)
+    val thInnerHi = normDeg(rawInnerHi)
+    val thOuterHi = normDeg(rawOuterHi)
+    val thWireMid = normDeg(Math.atan2(yWireCenter, xTrans) * RAD_TO_DEG)
+
+    val thBridgeStart = clampNum(thStopBack - 15.0, rawOuterHi + 3.0, thStopBack - 3.0)
 
     val thArmStart = hingeDeg + barHalfDeg + 11.0
     val thBackstop0 = thArmStart + 28.0
     val thBackstop1 = thBackstop0 + 13.0
 
     val keyAngles: Any = listOf(
-        0.0,
-        thWyIn, thWyOut,
-        360.0 - thWyIn, 360.0 - thWyOut,
+        thWireMid,
+        thOuterLo, thInnerLo, thInnerHi, thOuterHi,
         thBridgeStart, thStopBack, thStopFace,
         thArmStart, thBackstop0, thBackstop1,
     )
@@ -611,18 +685,27 @@ fun buildFlipGatePlate(p: LatchParams): Any {
         i = i + 1
     }
 
-    addWireChannelStrip(mA, thetas, rHub, xTrans, xWireEnd, 360.0 - thWyOut, 360.0 - thWyIn, zHub, zWireWall)
-    addWireChannelStrip(mA, thetas, rHub, xTrans, xWireEnd, 360.0 - thWyIn, thWyIn, zHub, zWireFloor)
-    addWireChannelStrip(mA, thetas, rHub, xTrans, xWireEnd, thWyIn, thWyOut, zHub, zWireWall)
+    addWireChannelStrip(mA, thetas, rHub, xTrans, xWireEnd, thOuterLo, thInnerLo, zHub, zWireWall)
+    addWireChannelStrip(mA, thetas, rHub, xTrans, xWireEnd, thInnerLo, thInnerHi, zHub, zWireFloor)
+    addWireChannelStrip(mA, thetas, rHub, xTrans, xWireEnd, thInnerHi, thOuterHi, zHub, zWireWall)
 
-    val rGusset = rHub + 6.0
-    val gusSteps = collectAngleSteps(thetas, thWyOut, thBridgeStart)
-    i = 0
-    while (i < gusSteps.length) {
-        val a0: Double = gusSteps[i][0]
-        val a1: Double = gusSteps[i][1]
-        mA.addQuad("gus", polarPt(rHub, a0), polarPt(rGusset, a0), polarPt(rGusset, a1), polarPt(rHub, a1), zHub, zHub, zHub, zHub)
-        i = i + 1
+    val rGusset = clampNum(rHub + 6.0, rHub + 4.5, rInner - 1.5)
+    val gusSteps = collectAngleSteps(thetas, thOuterHi, thBridgeStart)
+    if (gusSteps.length > 0) {
+        val aGusStart: Double = gusSteps[0][0]
+        val aGusEnd: Double = gusSteps[gusSteps.length - 1][1]
+        val rQHi = xTrans / Math.cos(aGusStart * DEG_TO_RAD)
+        i = 0
+        while (i < gusSteps.length) {
+            val a0: Double = gusSteps[i][0]
+            val a1: Double = gusSteps[i][1]
+            val t0 = angularProgress(a0, aGusStart, aGusEnd)
+            val t1 = angularProgress(a1, aGusStart, aGusEnd)
+            val r0 = rQHi + t0 * (rGusset - rQHi)
+            val r1 = rQHi + t1 * (rGusset - rQHi)
+            mA.addQuad("gus", polarPt(rHub, a0), polarPt(r0, a0), polarPt(r1, a1), polarPt(rHub, a1), zHub, zHub, zHub, zHub)
+            i = i + 1
+        }
     }
 
     val stopSteps = collectAngleSteps(thetas, thBridgeStart, thStopFace)
@@ -674,6 +757,8 @@ fun buildFlipGatePlate(p: LatchParams): Any {
 
     val padPerim: Any = mutableListOf()
     val inSteps = collectAngleSteps(thetas, thArmStart, thBackstop0)
+    val thArmActual: Double = inSteps[0][0]
+    val thBs0Actual: Double = inSteps[inSteps.length - 1][1]
     i = 0
     while (i < inSteps.length) {
         padPerim.push(polarPt(rInner, inSteps[i][0]))
@@ -681,7 +766,7 @@ fun buildFlipGatePlate(p: LatchParams): Any {
     }
     rk = 0
     while (rk < 4) {
-        padPerim.push(polarPt(rSteps[rk], thBackstop0))
+        padPerim.push(polarPt(rSteps[rk], thBs0Actual))
         rk = rk + 1
     }
     i = inSteps.length - 1
@@ -691,7 +776,7 @@ fun buildFlipGatePlate(p: LatchParams): Any {
     }
     rk = 4
     while (rk > 0) {
-        padPerim.push(polarPt(rSteps[rk], thArmStart))
+        padPerim.push(polarPt(rSteps[rk], thArmActual))
         rk = rk - 1
     }
 
@@ -720,7 +805,7 @@ fun buildFlipGatePlate(p: LatchParams): Any {
     val ox = 18.0
     val oy = -34.0
     val zGate = clampNum(zStop - zHub - 0.8, 5.6, 7.2)
-    val rHole = rPin + clearance
+    val rHole = rPin + gateClearance
     val rGHub = 9.2
     val gAngles = subdivideAngles(listOf(0.0, 32.0, 148.0, 180.0, 212.0, 328.0), 6.0)
 
@@ -831,8 +916,8 @@ fun buildFitCheckGauge(): Any {
     val m = Mesh25D()
     val z = 3.2
 
-    addGaugeHoledSquare(m, 7.5, 12.0, 7.5, 12.0, 2.15, z)
-    addGaugeHoledSquare(m, 22.5, 12.0, 7.5, 12.0, 2.65, z)
+    addGaugeHoledSquare(m, 7.5, 12.0, 7.5, 12.0, 2.40, z)
+    addGaugeHoledSquare(m, 22.5, 12.0, 7.5, 12.0, 2.90, z)
 
     val ySteps: Any = mutableListOf()
     var yi: Int = 0

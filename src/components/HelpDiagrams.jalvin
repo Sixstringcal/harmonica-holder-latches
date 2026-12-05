@@ -173,29 +173,36 @@ fun drawCaliperDiagram(ctx: Any, p: LatchParams, activeField: String) {
         ctx.fillText("Rivet", 347, 212)
     }
 
+    // Bare threaded pivot bolt shaft (wingnut removed so thread OD is unmistakable)
     ctx.strokeStyle = "#cbd5e1"
-    ctx.lineWidth = 7.5
+    ctx.lineWidth = 9.0
+    ctx.lineCap = "butt"
     ctx.beginPath()
     ctx.moveTo(px, py)
-    ctx.lineTo(142, 274)
+    ctx.lineTo(136, 280)
     ctx.stroke()
-    ctx.fillStyle = "#64748b"
+    // Thread grooves along exposed bolt shaft
+    ctx.strokeStyle = "#475569"
+    ctx.lineWidth = 1.6
+    var ti: Int = 0
+    while (ti < 6) {
+        val tx = 171.0 - ti * 6.0
+        val ty = 248.0 + ti * 5.5
+        ctx.beginPath()
+        ctx.moveTo(tx - 3.6, ty - 3.9)
+        ctx.lineTo(tx + 3.6, ty + 3.9)
+        ctx.stroke()
+        ti = ti + 1
+    }
+    ctx.fillStyle = "#1e293b"
     ctx.strokeStyle = "#e2e8f0"
     ctx.lineWidth = 1.5
-    ctx.save()
-    ctx.translate(166, 253)
-    ctx.rotate(-0.74)
-    ctx.beginPath()
-    ctx.ellipse(0, 0, 16, 7, 0, 0, PI_VAL * 2.0)
-    ctx.fill()
-    ctx.stroke()
-    ctx.restore()
-    ctx.fillStyle = "#1e293b"
     ctx.beginPath()
     ctx.arc(px, py, 7, 0, PI_VAL * 2.0)
     ctx.fill()
     ctx.stroke()
 
+    // Top-Down Hinge Stack inset box
     ctx.fillStyle = "#1e293b"
     ctx.strokeStyle = "#334155"
     ctx.lineWidth = 1.5
@@ -209,40 +216,47 @@ fun drawCaliperDiagram(ctx: Any, p: LatchParams, activeField: String) {
     ctx.fillText("Wingnut side (latch mounts here)", 410, 68)
 
     ctx.fillStyle = "#64748b"
-    ctx.fillRect(450, 72, 10, 68)
+    ctx.fillRect(444, 72, 10, 68)
     if (isForked) {
         ctx.fillStyle = "#94a3b8"
-        ctx.fillRect(422, 80, 148, 8)
+        ctx.fillRect(416, 80, 122, 8)
         ctx.fillStyle = "rgba(56,189,248,0.45)"
         ctx.strokeStyle = "#38bdf8"
         ctx.lineWidth = 1.4
-        ctx.fillRect(426, 93, 112, 13)
-        ctx.strokeRect(426, 93, 112, 13)
+        ctx.fillRect(420, 93, 104, 13)
+        ctx.strokeRect(420, 93, 104, 13)
         ctx.fillStyle = "#94a3b8"
-        ctx.fillRect(422, 111, 148, 8)
+        ctx.fillRect(416, 111, 122, 8)
         ctx.fillStyle = "#bae6fd"
         ctx.font = "10px system-ui, sans-serif"
-        ctx.fillText("Wire inside fork", 434, 103)
+        ctx.fillText("Wire inside", 460, 103)
     } else {
         ctx.fillStyle = "rgba(56,189,248,0.45)"
         ctx.strokeStyle = "#38bdf8"
         ctx.lineWidth = 1.4
-        ctx.fillRect(426, 82, 120, 13)
-        ctx.strokeRect(426, 82, 120, 13)
+        ctx.fillRect(420, 82, 116, 13)
+        ctx.strokeRect(420, 82, 116, 13)
         ctx.fillStyle = "#94a3b8"
-        ctx.fillRect(422, 100, 148, 9)
+        ctx.fillRect(416, 100, 132, 9)
         ctx.fillStyle = "#bae6fd"
         ctx.font = "10px system-ui, sans-serif"
-        ctx.fillText("Wire outside", 468, 92)
+        ctx.fillText("Wire outside", 460, 92)
         ctx.fillStyle = "#cbd5e1"
-        ctx.fillText("Flat bar inside", 468, 124)
+        ctx.fillText("Flat bar inside", 460, 124)
     }
 
     // Clean 3-4 caliper callouts only:
-    // A: Bolt diameter
+    // A: Bare bolt thread OD (pinching across opposite thread peaks, NOT wingnut)
     ctx.globalAlpha = fieldAlpha(activeField, "A")
-    drawArrowLine(ctx, 94, 294, 137, 276, "#fbbf24", false)
-    drawBadge(ctx, 76, 298, "A", "#fbbf24", activeField == "A")
+    drawArrowLine(ctx, 117, 246, 141, 267, "#fbbf24", false)
+    drawArrowLine(ctx, 173, 297, 150, 276, "#fbbf24", false)
+    drawBadge(ctx, 90, 292, "A", "#fbbf24", activeField == "A")
+    ctx.fillStyle = "#fde68a"
+    ctx.font = "700 10.5px system-ui, sans-serif"
+    ctx.fillText("Bare thread OD", 110, 314)
+    ctx.fillStyle = "#94a3b8"
+    ctx.font = "10px system-ui, sans-serif"
+    ctx.fillText("(NOT wingnut)", 110, 328)
 
     // B: Bare wire diameter
     ctx.globalAlpha = fieldAlpha(activeField, "B")
@@ -255,11 +269,19 @@ fun drawCaliperDiagram(ctx: Any, p: LatchParams, activeField: String) {
     drawArrowLine(ctx, 286, 274, 286, 250, "#c084fc", false)
     drawBadge(ctx, 286, 182, "C", "#c084fc", activeField == "C")
 
-    // D: Fork outer-to-outer width (only for Forked Clevis)
+    // D: Fork outer-to-outer width (only for Forked Clevis) — placed right inside the inset box
     if (isForked) {
         ctx.globalAlpha = fieldAlpha(activeField, "D")
-        drawArrowLine(ctx, 584, 80, 584, 120, "#f472b6", true)
-        drawBadge(ctx, 560, 174, "D", "#f472b6", activeField == "D")
+        ctx.strokeStyle = "rgba(244,114,182,0.55)"
+        ctx.lineWidth = 1.3
+        ctx.beginPath()
+        ctx.moveTo(540, 80)
+        ctx.lineTo(562, 80)
+        ctx.moveTo(540, 119)
+        ctx.lineTo(562, 119)
+        ctx.stroke()
+        drawArrowLine(ctx, 554, 80, 554, 119, "#f472b6", true)
+        drawBadge(ctx, 582, 100, "D", "#f472b6", activeField == "D")
     }
 
     ctx.globalAlpha = 1.0
@@ -558,6 +580,657 @@ fun drawAngleDiagram(ctx: Any, p: LatchParams) {
     ctx.fillText("Overall + Bend = Hinge angle", 398, 150)
 }
 
+fun drawWireEntryThumb(ctx: Any, mode: String, selected: Boolean) {
+    val w = 136.0
+    val h = 88.0
+    ctx.fillStyle = if (selected) "#172554" else "#0f172a"
+    ctx.fillRect(0, 0, w, h)
+
+    val cx = 42.0
+    val cy = 48.0
+    val rBolt = 7.5
+    val rLoop = 13.5
+
+    // Harmonica arm pointing up-left (green)
+    ctx.strokeStyle = "#22c55e"
+    ctx.lineWidth = 7.0
+    ctx.lineCap = "round"
+    ctx.beginPath()
+    ctx.moveTo(cx, cy)
+    ctx.lineTo(cx - 24.0, cy - 30.0)
+    ctx.stroke()
+    ctx.fillStyle = "#86efac"
+    ctx.font = "700 8.5px system-ui, sans-serif"
+    ctx.fillText("Arm", 6, 15)
+
+    // Bolt centerline dashed reference
+    ctx.strokeStyle = "rgba(148,163,184,0.45)"
+    ctx.lineWidth = 1.2
+    ctx.setLineDash(listOf(3, 3))
+    ctx.beginPath()
+    ctx.moveTo(cx, cy)
+    ctx.lineTo(w - 8.0, cy)
+    ctx.stroke()
+    ctx.setLineDash(listOf())
+
+    // Determine wire Y and draw eyelet loop + straight wire + blue latch channel
+    val wireY = if (mode == "toward_arm") (cy - rLoop) else if (mode == "away_from_arm") (cy + rLoop) else cy
+
+    // Translucent blue latch wire channel walls hugging the straight wire
+    ctx.fillStyle = "rgba(59,130,246,0.32)"
+    ctx.strokeStyle = "#60a5fa"
+    ctx.lineWidth = 1.2
+    ctx.fillRect(72, wireY - 9.0, 44, 5.0)
+    ctx.strokeRect(72, wireY - 9.0, 44, 5.0)
+    ctx.fillRect(72, wireY + 4.0, 44, 5.0)
+    ctx.strokeRect(72, wireY + 4.0, 44, 5.0)
+
+    // Amber neck wire eyelet around bolt + straight exit
+    ctx.strokeStyle = "#f59e0b"
+    ctx.lineWidth = 4.2
+    ctx.lineCap = "round"
+    if (mode == "toward_arm") {
+        // Wrap around left/bottom of bolt and exit tangent at TOP (toward arm)
+        ctx.beginPath()
+        ctx.arc(cx, cy, rLoop, 0.25 * PI_VAL, 1.5 * PI_VAL, false)
+        ctx.lineTo(w - 8.0, cy - rLoop)
+        ctx.stroke()
+    } else if (mode == "away_from_arm") {
+        // Wrap around left/top of bolt and exit tangent at BOTTOM (away from arm)
+        ctx.beginPath()
+        ctx.arc(cx, cy, rLoop, -0.25 * PI_VAL, 0.5 * PI_VAL, true)
+        ctx.lineTo(w - 8.0, cy + rLoop)
+        ctx.stroke()
+    } else {
+        // Centered ring / straight radial entry right into bolt center
+        ctx.beginPath()
+        ctx.arc(cx, cy, rLoop - 1.5, 0.0, PI_VAL * 2.0, false)
+        ctx.stroke()
+        ctx.beginPath()
+        ctx.moveTo(cx + rLoop - 1.5, cy)
+        ctx.lineTo(w - 8.0, cy)
+        ctx.stroke()
+    }
+
+    // Pivot bolt circle on top with cross mark
+    ctx.fillStyle = "#475569"
+    ctx.strokeStyle = "#e2e8f0"
+    ctx.lineWidth = 1.6
+    ctx.beginPath()
+    ctx.arc(cx, cy, rBolt, 0.0, PI_VAL * 2.0)
+    ctx.fill()
+    ctx.stroke()
+    ctx.strokeStyle = "#cbd5e1"
+    ctx.lineWidth = 1.2
+    ctx.beginPath()
+    ctx.moveTo(cx - 3.5, cy)
+    ctx.lineTo(cx + 3.5, cy)
+    ctx.moveTo(cx, cy - 3.5)
+    ctx.lineTo(cx, cy + 3.5)
+    ctx.stroke()
+
+    // Offset badge at bottom-right
+    ctx.fillStyle = if (mode == "centered") "#38bdf8" else "#fbbf24"
+    ctx.font = "700 9px system-ui, sans-serif"
+    val tag = if (mode == "toward_arm") "+offset (arm side)" else if (mode == "away_from_arm") "-offset (away side)" else "0 mm (center)"
+    ctx.fillText(tag, 46, h - 6.0)
+}
+
+component fun WireEntryPicker(
+    selectedMode: String,
+    onSelect: (String) -> Unit,
+) {
+    return Row(modifier = Modifier.fillMaxWidth(), spacing = 8, verticalAlignment = "start", wrap = true) {
+        Card(
+            outlined = true,
+            onClick = { onSelect("toward_arm") },
+            modifier = Modifier
+                .width("31%")
+                .minWidth("120px")
+                .flex(1)
+                .background(if (selectedMode == "toward_arm") "#172554" else "#0f172a")
+                .border(if (selectedMode == "toward_arm") "1.5px solid #3b82f6" else "1px solid #334155")
+                .borderRadius(10)
+                .padding(8),
+        ) {
+            Column(spacing = 5) {
+                Text(
+                    text = "Looped (Toward Arm)",
+                    style = TextStyle.labelMedium,
+                    color = if (selectedMode == "toward_arm") "#ffffff" else "#cbd5e1",
+                )
+                Canvas(
+                    width = 136,
+                    height = 88,
+                    modifier = Modifier.fillMaxWidth().borderRadius(6).border("1px solid #1e293b"),
+                    draw = (ctx, canvas) => { drawWireEntryThumb(ctx, "toward_arm", selectedMode == "toward_arm") },
+                )
+                Text(
+                    text = "Wire exits tangent on arm side (most common)",
+                    style = TextStyle.bodySmall,
+                    color = "#94a3b8",
+                )
+            }
+        }
+
+        Card(
+            outlined = true,
+            onClick = { onSelect("centered") },
+            modifier = Modifier
+                .width("31%")
+                .minWidth("120px")
+                .flex(1)
+                .background(if (selectedMode == "centered") "#172554" else "#0f172a")
+                .border(if (selectedMode == "centered") "1.5px solid #3b82f6" else "1px solid #334155")
+                .borderRadius(10)
+                .padding(8),
+        ) {
+            Column(spacing = 5) {
+                Text(
+                    text = "Centered (Straight)",
+                    style = TextStyle.labelMedium,
+                    color = if (selectedMode == "centered") "#ffffff" else "#cbd5e1",
+                )
+                Canvas(
+                    width = 136,
+                    height = 88,
+                    modifier = Modifier.fillMaxWidth().borderRadius(6).border("1px solid #1e293b"),
+                    draw = (ctx, canvas) => { drawWireEntryThumb(ctx, "centered", selectedMode == "centered") },
+                )
+                Text(
+                    text = "Wire aims straight at bolt center (zero offset)",
+                    style = TextStyle.bodySmall,
+                    color = "#94a3b8",
+                )
+            }
+        }
+
+        Card(
+            outlined = true,
+            onClick = { onSelect("away_from_arm") },
+            modifier = Modifier
+                .width("31%")
+                .minWidth("120px")
+                .flex(1)
+                .background(if (selectedMode == "away_from_arm") "#172554" else "#0f172a")
+                .border(if (selectedMode == "away_from_arm") "1.5px solid #3b82f6" else "1px solid #334155")
+                .borderRadius(10)
+                .padding(8),
+        ) {
+            Column(spacing = 5) {
+                Text(
+                    text = "Looped (Away)",
+                    style = TextStyle.labelMedium,
+                    color = if (selectedMode == "away_from_arm") "#ffffff" else "#cbd5e1",
+                )
+                Canvas(
+                    width = 136,
+                    height = 88,
+                    modifier = Modifier.fillMaxWidth().borderRadius(6).border("1px solid #1e293b"),
+                    draw = (ctx, canvas) => { drawWireEntryThumb(ctx, "away_from_arm", selectedMode == "away_from_arm") },
+                )
+                Text(
+                    text = "Wire exits tangent away from arm (reversed loop)",
+                    style = TextStyle.bodySmall,
+                    color = "#94a3b8",
+                )
+            }
+        }
+    }
+}
+
+fun drawWireEntryDiagram(ctx: Any, p: LatchParams) {
+    val w = 620.0
+    val h = 340.0
+    ctx.fillStyle = "#0f172a"
+    ctx.fillRect(0, 0, w, h)
+
+    ctx.strokeStyle = "rgba(148,163,184,0.08)"
+    ctx.lineWidth = 1
+    var gx = 30.0
+    while (gx < w) {
+        ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, h); ctx.stroke()
+        gx = gx + 30.0
+    }
+    var gy = 30.0
+    while (gy < h) {
+        ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(w, gy); ctx.stroke()
+        gy = gy + 30.0
+    }
+
+    ctx.fillStyle = "#e2e8f0"
+    ctx.font = "700 12px system-ui, sans-serif"
+    val sideTag = if (p.side == "left") "Left Side (mirrored)" else "Right Side"
+    ctx.fillText("Neck Wire Entry at Bolt — " + sideTag + " (Always Relative to Harmonica Arm)", 14, 22)
+
+    val modes: Any = listOf("toward_arm", "centered", "away_from_arm")
+    val titles: Any = listOf("Looped (Toward Arm)", "Centered (Straight)", "Looped (Away)")
+    val subtitles: Any = listOf("Tangent on arm side", "Aims at bolt center", "Tangent away from arm")
+    val offVal = Math.round((p.boltDia + p.wireDia) * 0.48 * 10.0) / 10.0
+    val badges: Any = listOf("Offset: +${offVal} mm", "Offset: 0.0 mm", "Offset: -${offVal} mm")
+
+    var idx: Int = 0
+    while (idx < 3) {
+        val mode: String = modes[idx]
+        val isSel = p.loopDirection == mode
+        val boxX = 14.0 + idx * 200.0
+        val boxY = 36.0
+        val boxW = 192.0
+        val boxH = 238.0
+
+        ctx.fillStyle = if (isSel) "#172554" else "#111827"
+        ctx.strokeStyle = if (isSel) "#3b82f6" else "#334155"
+        ctx.lineWidth = if (isSel) 2.2 else 1.2
+        ctx.fillRect(boxX, boxY, boxW, boxH)
+        ctx.strokeRect(boxX, boxY, boxW, boxH)
+
+        ctx.fillStyle = if (isSel) "#ffffff" else "#cbd5e1"
+        ctx.font = "700 12px system-ui, sans-serif"
+        ctx.fillText(titles[idx], boxX + 10.0, boxY + 20.0)
+        ctx.fillStyle = "#94a3b8"
+        ctx.font = "10.5px system-ui, sans-serif"
+        ctx.fillText(subtitles[idx], boxX + 10.0, boxY + 36.0)
+
+        if (isSel) {
+            ctx.fillStyle = "#2563eb"
+            ctx.fillRect(boxX + boxW - 56.0, boxY + boxH - 25.0, 48.0, 16.0)
+            ctx.fillStyle = "#ffffff"
+            ctx.font = "700 9px system-ui, sans-serif"
+            ctx.fillText("ACTIVE", boxX + boxW - 49.0, boxY + boxH - 13.5)
+        }
+
+        val cx = boxX + 60.0
+        val cy = boxY + 132.0
+        val rBolt = 11.0
+        val rLoop = 20.0
+        val wireY = if (mode == "toward_arm") (cy - rLoop) else if (mode == "away_from_arm") (cy + rLoop) else cy
+
+        // Harmonica arm going up-left
+        val hingeRad = computeHingeAngle(p) * DEG_TO_RAD_LOCAL
+        val ax = cx + 62.0 * Math.cos(hingeRad)
+        val ay = cy - 62.0 * Math.sin(hingeRad)
+        ctx.strokeStyle = "#22c55e"
+        ctx.lineWidth = 10.0
+        ctx.lineCap = "round"
+        ctx.beginPath()
+        ctx.moveTo(cx, cy)
+        ctx.lineTo(ax, ay)
+        ctx.stroke()
+        ctx.fillStyle = "#86efac"
+        ctx.font = "700 10px system-ui, sans-serif"
+        ctx.fillText("Harmonica arm", boxX + 10.0, boxY + 58.0)
+
+        // Dashed bolt centerline
+        ctx.strokeStyle = "rgba(148,163,184,0.5)"
+        ctx.lineWidth = 1.2
+        ctx.setLineDash(listOf(4, 4))
+        ctx.beginPath()
+        ctx.moveTo(cx - 26.0, cy)
+        ctx.lineTo(boxX + boxW - 10.0, cy)
+        ctx.stroke()
+        ctx.setLineDash(listOf())
+
+        // Blue latch wire channel walls
+        ctx.fillStyle = "rgba(59,130,246,0.34)"
+        ctx.strokeStyle = "#60a5fa"
+        ctx.lineWidth = 1.4
+        ctx.fillRect(cx + 38.0, wireY - 12.5, 76.0, 7.5)
+        ctx.strokeRect(cx + 38.0, wireY - 12.5, 76.0, 7.5)
+        ctx.fillRect(cx + 38.0, wireY + 5.0, 76.0, 7.5)
+        ctx.strokeRect(cx + 38.0, wireY + 5.0, 76.0, 7.5)
+
+        // Amber wire + eyelet
+        ctx.strokeStyle = "#f59e0b"
+        ctx.lineWidth = 6.0
+        ctx.lineCap = "round"
+        if (mode == "toward_arm") {
+            ctx.beginPath()
+            ctx.arc(cx, cy, rLoop, 0.28 * PI_VAL, 1.5 * PI_VAL, false)
+            ctx.lineTo(boxX + boxW - 12.0, cy - rLoop)
+            ctx.stroke()
+        } else if (mode == "away_from_arm") {
+            ctx.beginPath()
+            ctx.arc(cx, cy, rLoop, -0.28 * PI_VAL, 0.5 * PI_VAL, true)
+            ctx.lineTo(boxX + boxW - 12.0, cy + rLoop)
+            ctx.stroke()
+        } else {
+            ctx.beginPath()
+            ctx.arc(cx, cy, rLoop - 2.0, 0.0, PI_VAL * 2.0, false)
+            ctx.stroke()
+            ctx.beginPath()
+            ctx.moveTo(cx + rLoop - 2.0, cy)
+            ctx.lineTo(boxX + boxW - 12.0, cy)
+            ctx.stroke()
+        }
+
+        // Offset double arrow for looped modes
+        if (mode != "centered") {
+            drawArrowLine(ctx, boxX + boxW - 26.0, cy, boxX + boxW - 26.0, wireY, "#fbbf24", true)
+        }
+
+        // Pivot bolt circle
+        ctx.fillStyle = "#475569"
+        ctx.strokeStyle = "#f8fafc"
+        ctx.lineWidth = 2.0
+        ctx.beginPath()
+        ctx.arc(cx, cy, rBolt, 0.0, PI_VAL * 2.0)
+        ctx.fill()
+        ctx.stroke()
+        ctx.strokeStyle = "#e2e8f0"
+        ctx.lineWidth = 1.5
+        ctx.beginPath()
+        ctx.moveTo(cx - 5.0, cy); ctx.lineTo(cx + 5.0, cy)
+        ctx.moveTo(cx, cy - 5.0); ctx.lineTo(cx, cy + 5.0)
+        ctx.stroke()
+
+        // Channel label + offset pill
+        ctx.fillStyle = "#93c5fd"
+        ctx.font = "600 9.5px system-ui, sans-serif"
+        ctx.fillText("Latch channel", cx + 40.0, if (mode == "away_from_arm") (wireY + 25.0) else (wireY - 17.0))
+
+        ctx.fillStyle = if (mode == "centered") "#38bdf8" else "#fbbf24"
+        ctx.font = "700 11px system-ui, sans-serif"
+        ctx.fillText(badges[idx], boxX + 10.0, boxY + boxH - 12.0)
+
+        idx = idx + 1
+    }
+
+    // Bottom explanation strip
+    ctx.fillStyle = "#1e293b"
+    ctx.strokeStyle = "#334155"
+    ctx.lineWidth = 1.2
+    ctx.fillRect(14, 284, w - 28.0, 44)
+    ctx.strokeRect(14, 284, w - 28.0, 44)
+    ctx.fillStyle = "#f8fafc"
+    ctx.font = "700 10.5px system-ui, sans-serif"
+    ctx.fillText("Left & Right:", 24, 302)
+    ctx.fillStyle = "#cbd5e1"
+    ctx.font = "10.5px system-ui, sans-serif"
+    ctx.fillText("Always relative to the green harmonica arm — mirrors automatically for Left/Right STLs.", 96, 302)
+    ctx.fillText("Slot clearance (+0.85 mm) absorbs tight or slightly loose loops. Only flip if one side is bent backwards.", 24, 319)
+}
+
+// ---------------------------------------------------------------------------
+// Compact Visual Diagrams for Hover / Click (i) Info Popovers
+// ---------------------------------------------------------------------------
+
+fun drawWireEntryInfoCanvas(ctx: Any, selectedMode: String) {
+    val w = 340.0
+    val h = 152.0
+    ctx.fillStyle = "#0b1220"
+    ctx.fillRect(0, 0, w, h)
+
+    ctx.fillStyle = "#cbd5e1"
+    ctx.font = "700 10.5px system-ui, sans-serif"
+    ctx.fillText("Side View at Pivot Bolt — Where Does the Straight Wire Exit?", 10, 16)
+
+    val cx = 104.0
+    val cy = 84.0
+    val rBolt = 13.0
+    val rLoop = 24.0
+
+    // Green harmonica arm pointing up-left
+    ctx.strokeStyle = "#22c55e"
+    ctx.lineWidth = 9.0
+    ctx.lineCap = "round"
+    ctx.beginPath()
+    ctx.moveTo(cx, cy)
+    ctx.lineTo(cx - 38.0, cy - 44.0)
+    ctx.stroke()
+    ctx.fillStyle = "#86efac"
+    ctx.font = "700 9.5px system-ui, sans-serif"
+    ctx.fillText("Harmonica", 8, 44)
+    ctx.fillText("arm side", 8, 56)
+
+    // 3 exit rays (highlight selected, dim others)
+    val aTop = if (selectedMode == "toward_arm") 1.0 else 0.35
+    val aMid = if (selectedMode == "centered") 1.0 else 0.35
+    val aBot = if (selectedMode == "away_from_arm") 1.0 else 0.35
+
+    // Top: Toward Arm
+    ctx.globalAlpha = aTop
+    ctx.strokeStyle = "#f59e0b"
+    ctx.lineWidth = if (selectedMode == "toward_arm") 5.5 else 3.2
+    ctx.beginPath()
+    ctx.arc(cx, cy, rLoop, 0.45 * PI_VAL, 1.5 * PI_VAL, false)
+    ctx.lineTo(222.0, cy - rLoop)
+    ctx.stroke()
+    ctx.fillStyle = "#fbbf24"
+    ctx.font = "700 10px system-ui, sans-serif"
+    ctx.fillText("Looped (Toward Arm)", 228.0, cy - rLoop + 4.0)
+
+    // Middle: Centered
+    ctx.globalAlpha = aMid
+    ctx.strokeStyle = "#38bdf8"
+    ctx.lineWidth = if (selectedMode == "centered") 5.5 else 3.2
+    ctx.setLineDash(listOf(5, 3))
+    ctx.beginPath()
+    ctx.moveTo(cx, cy)
+    ctx.lineTo(222.0, cy)
+    ctx.stroke()
+    ctx.setLineDash(listOf())
+    ctx.fillStyle = "#38bdf8"
+    ctx.fillText("Centered (Straight)", 228.0, cy + 4.0)
+
+    // Bottom: Away
+    ctx.globalAlpha = aBot
+    ctx.strokeStyle = "#f472b6"
+    ctx.lineWidth = if (selectedMode == "away_from_arm") 5.5 else 3.2
+    ctx.beginPath()
+    ctx.arc(cx, cy, rLoop, -0.45 * PI_VAL, 0.5 * PI_VAL, true)
+    ctx.lineTo(222.0, cy + rLoop)
+    ctx.stroke()
+    ctx.fillStyle = "#f472b6"
+    ctx.fillText("Looped (Away)", 228.0, cy + rLoop + 4.0)
+
+    ctx.globalAlpha = 1.0
+    // Pivot bolt
+    ctx.fillStyle = "#475569"
+    ctx.strokeStyle = "#f8fafc"
+    ctx.lineWidth = 2.0
+    ctx.beginPath()
+    ctx.arc(cx, cy, rBolt, 0.0, PI_VAL * 2.0)
+    ctx.fill()
+    ctx.stroke()
+    ctx.fillStyle = "#f8fafc"
+    ctx.font = "700 9px system-ui, sans-serif"
+    ctx.fillText("Bolt", cx - 10.0, cy + 3.0)
+
+    ctx.fillStyle = "#94a3b8"
+    ctx.font = "9.5px system-ui, sans-serif"
+    ctx.fillText("Relative to the green arm — automatically mirrors for Left & Right sides.", 10, h - 10.0)
+}
+
+fun drawHingeInfoCanvas(ctx: Any, holderStyle: String) {
+    val w = 340.0
+    val h = 148.0
+    ctx.fillStyle = "#0b1220"
+    ctx.fillRect(0, 0, w, h)
+
+    ctx.fillStyle = "#cbd5e1"
+    ctx.font = "700 10.5px system-ui, sans-serif"
+    ctx.fillText("Look Down at the Hinge From Above (Wingnut on Top)", 10, 16)
+
+    // Left half: Forked
+    val fSel = holderStyle == "forked"
+    ctx.fillStyle = if (fSel) "#172554" else "#111827"
+    ctx.strokeStyle = if (fSel) "#3b82f6" else "#334155"
+    ctx.lineWidth = if (fSel) 1.8 else 1.0
+    ctx.fillRect(10, 26, 155, 112)
+    ctx.strokeRect(10, 26, 155, 112)
+    ctx.fillStyle = if (fSel) "#ffffff" else "#94a3b8"
+    ctx.font = "700 10.5px system-ui, sans-serif"
+    ctx.fillText("Forked Clevis (2-Tab)", 18, 42)
+    ctx.fillStyle = "#64748b"
+    ctx.fillRect(42, 48, 8, 56)
+    ctx.fillStyle = "#22c55e"
+    ctx.fillRect(24, 56, 118, 7)
+    ctx.fillRect(24, 83, 118, 7)
+    ctx.fillStyle = "rgba(245,158,11,0.55)"
+    ctx.strokeStyle = "#f59e0b"
+    ctx.lineWidth = 1.4
+    ctx.fillRect(28, 67, 86, 12)
+    ctx.strokeRect(28, 67, 86, 12)
+    ctx.fillStyle = "#fde68a"
+    ctx.font = "600 9.5px system-ui, sans-serif"
+    ctx.fillText("Wire in middle", 54, 76)
+    ctx.fillStyle = "#94a3b8"
+    ctx.fillText("2 metal tabs + rivet", 18, 126)
+
+    // Right half: Single Bar
+    val sSel = holderStyle == "single"
+    ctx.fillStyle = if (sSel) "#172554" else "#111827"
+    ctx.strokeStyle = if (sSel) "#3b82f6" else "#334155"
+    ctx.lineWidth = if (sSel) 1.8 else 1.0
+    ctx.fillRect(175, 26, 155, 112)
+    ctx.strokeRect(175, 26, 155, 112)
+    ctx.fillStyle = if (sSel) "#ffffff" else "#94a3b8"
+    ctx.font = "700 10.5px system-ui, sans-serif"
+    ctx.fillText("Single Flat Bar", 183, 42)
+    ctx.fillStyle = "#64748b"
+    ctx.fillRect(207, 48, 8, 56)
+    ctx.fillStyle = "rgba(245,158,11,0.55)"
+    ctx.strokeStyle = "#f59e0b"
+    ctx.lineWidth = 1.4
+    ctx.fillRect(193, 56, 88, 12)
+    ctx.strokeRect(193, 56, 88, 12)
+    ctx.fillStyle = "#22c55e"
+    ctx.fillRect(189, 73, 118, 9)
+    ctx.fillStyle = "#fde68a"
+    ctx.font = "600 9.5px system-ui, sans-serif"
+    ctx.fillText("Wire outside", 219, 65)
+    ctx.fillStyle = "#94a3b8"
+    ctx.fillText("1 flat bar behind wire", 183, 126)
+}
+
+fun drawLatchMechInfoCanvas(ctx: Any, latchStyle: String) {
+    val w = 340.0
+    val h = 152.0
+    ctx.fillStyle = "#0b1220"
+    ctx.fillRect(0, 0, w, h)
+
+    ctx.fillStyle = "#cbd5e1"
+    ctx.font = "700 10.5px system-ui, sans-serif"
+    ctx.fillText("Compare the Two 100% 3D-Printed Latch Mechanisms", 10, 16)
+
+    // Left: Auto-Latch
+    val aSel = latchStyle == "hd_auto"
+    ctx.fillStyle = if (aSel) "#172554" else "#111827"
+    ctx.strokeStyle = if (aSel) "#3b82f6" else "#334155"
+    ctx.lineWidth = if (aSel) 1.8 else 1.0
+    ctx.fillRect(10, 26, 155, 116)
+    ctx.strokeRect(10, 26, 155, 116)
+    ctx.fillStyle = if (aSel) "#ffffff" else "#94a3b8"
+    ctx.font = "700 10.5px system-ui, sans-serif"
+    ctx.fillText("Auto-Latch (1-Piece)", 18, 42)
+    // Hub + flex arc + stop block
+    ctx.strokeStyle = "#3b82f6"
+    ctx.lineWidth = 6.0
+    ctx.beginPath(); ctx.arc(82, 86, 26, 0.7 * PI_VAL, 1.45 * PI_VAL, false); ctx.stroke()
+    ctx.fillStyle = "#60a5fa"
+    ctx.fillRect(72, 52, 16, 12)
+    ctx.fillStyle = "#22c55e"
+    ctx.fillRect(62, 48, 8, 38)
+    ctx.fillStyle = "#93c5fd"
+    ctx.font = "600 9.5px system-ui, sans-serif"
+    ctx.fillText("Flex arm snaps arm in", 18, 124)
+    ctx.fillStyle = "#94a3b8"
+    ctx.fillText("1-hand flick to release", 18, 136)
+
+    // Right: Flip-Gate
+    val fSel = latchStyle == "flip_gate"
+    ctx.fillStyle = if (fSel) "#172554" else "#111827"
+    ctx.strokeStyle = if (fSel) "#3b82f6" else "#334155"
+    ctx.lineWidth = if (fSel) 1.8 else 1.0
+    ctx.fillRect(175, 26, 155, 116)
+    ctx.strokeRect(175, 26, 155, 116)
+    ctx.fillStyle = if (fSel) "#ffffff" else "#94a3b8"
+    ctx.font = "700 10.5px system-ui, sans-serif"
+    ctx.fillText("Flip-Gate (2-Piece)", 183, 42)
+    // Pivot pin + chunky rotating gate + backstop
+    ctx.fillStyle = "#60a5fa"
+    ctx.fillRect(248, 54, 15, 12)
+    ctx.fillStyle = "#22c55e"
+    ctx.fillRect(238, 48, 8, 38)
+    ctx.strokeStyle = "#38bdf8"
+    ctx.lineWidth = 8.0
+    ctx.lineCap = "round"
+    ctx.beginPath(); ctx.moveTo(212, 92); ctx.lineTo(240, 74); ctx.stroke()
+    ctx.fillStyle = "#f8fafc"
+    ctx.beginPath(); ctx.arc(224, 84, 4.5, 0, PI_VAL * 2.0); ctx.fill()
+    ctx.fillStyle = "#93c5fd"
+    ctx.font = "600 9.5px system-ui, sans-serif"
+    ctx.fillText("Solid pivoting gate", 183, 124)
+    ctx.fillStyle = "#94a3b8"
+    ctx.fillText("Zero thin flexing parts", 183, 136)
+}
+
+fun drawSideGuideInfoCanvas(ctx: Any, side: String) {
+    val w = 340.0
+    val h = 148.0
+    ctx.fillStyle = "#0b1220"
+    ctx.fillRect(0, 0, w, h)
+
+    ctx.fillStyle = "#cbd5e1"
+    ctx.font = "700 10.5px system-ui, sans-serif"
+    ctx.fillText("Top-Down View While Wearing Holder on Your Chest", 10, 16)
+
+    // Simple neck/shoulders + U-frame + harmonica in front
+    ctx.strokeStyle = "#475569"
+    ctx.lineWidth = 2.0
+    ctx.beginPath()
+    ctx.arc(170, 56, 20, 0, PI_VAL * 2.0)
+    ctx.stroke()
+    ctx.fillStyle = "#94a3b8"
+    ctx.font = "600 9.5px system-ui, sans-serif"
+    ctx.fillText("You", 160, 59)
+
+    // U-shaped neck wire rails going forward (down) to hinges
+    ctx.strokeStyle = "#f59e0b"
+    ctx.lineWidth = 4.0
+    ctx.beginPath()
+    ctx.moveTo(116, 102)
+    ctx.lineTo(116, 48)
+    ctx.arc(170, 48, 54, PI_VAL, 0, false)
+    ctx.lineTo(224, 102)
+    ctx.stroke()
+
+    // Harmonica bar across front
+    ctx.fillStyle = "#22c55e"
+    ctx.fillRect(116, 104, 108, 12)
+    ctx.fillStyle = "#052e16"
+    ctx.font = "700 9.5px system-ui, sans-serif"
+    ctx.fillText("HARMONICA", 139, 113)
+
+    // Left vs Right hinge callouts (when facing DOWN, wearer's RIGHT is on viewer's LEFT!)
+    val rSel = side == "right"
+    val lSel = side == "left"
+
+    ctx.fillStyle = if (rSel) "#2563eb" else "#1e293b"
+    ctx.strokeStyle = if (rSel) "#60a5fa" else "#475569"
+    ctx.lineWidth = 2.0
+    ctx.beginPath(); ctx.arc(116, 102, 11, 0, PI_VAL * 2.0); ctx.fill(); ctx.stroke()
+    ctx.fillStyle = if (rSel) "#ffffff" else "#94a3b8"
+    ctx.font = "700 10.5px system-ui, sans-serif"
+    ctx.fillText("RIGHT Side", 24, 100)
+    ctx.font = "9.5px system-ui, sans-serif"
+    ctx.fillText("(your right hand)", 18, 113)
+
+    ctx.fillStyle = if (lSel) "#2563eb" else "#1e293b"
+    ctx.strokeStyle = if (lSel) "#60a5fa" else "#475569"
+    ctx.lineWidth = 2.0
+    ctx.beginPath(); ctx.arc(224, 102, 11, 0, PI_VAL * 2.0); ctx.fill(); ctx.stroke()
+    ctx.fillStyle = if (lSel) "#ffffff" else "#94a3b8"
+    ctx.font = "700 10.5px system-ui, sans-serif"
+    ctx.fillText("LEFT Side", 246, 100)
+    ctx.font = "9.5px system-ui, sans-serif"
+    ctx.fillText("(your left hand)", 242, 113)
+
+    ctx.fillStyle = "#94a3b8"
+    ctx.font = "10px system-ui, sans-serif"
+    ctx.fillText("Tip: Use 'Download Mirror' at top to print a matching pair.", 18, h - 8.0)
+}
+
 component fun HelpDiagramsPanel(
     params: LatchParams,
     activeField: String,
@@ -575,22 +1248,32 @@ component fun HelpDiagramsPanel(
         Column(modifier = Modifier.fillMaxWidth(), spacing = 12) {
             Row(modifier = Modifier.fillMaxWidth(), spacing = 8, verticalAlignment = "center", horizontalArrangement = "spaceBetween", wrap = true) {
                 Text(text = "Measurement Help Diagrams", style = TextStyle.titleMedium, color = "#f8fafc")
-                Row(spacing = 6) {
+                Row(spacing = 6, wrap = true) {
                     Button(
                         text = caliperTabText,
                         onClick = { onTabChange("caliper") },
                         modifier = Modifier
-                            .padding("6px 12px")
+                            .padding("6px 10px")
                             .borderRadius(8)
                             .background(if (diagramTab == "caliper") "#2563eb" else "#1e293b")
                             .color(if (diagramTab == "caliper") "#ffffff" else "#94a3b8")
                             .border("1px solid #334155"),
                     )
                     Button(
+                        text = "Wire Entry",
+                        onClick = { onTabChange("wire") },
+                        modifier = Modifier
+                            .padding("6px 10px")
+                            .borderRadius(8)
+                            .background(if (diagramTab == "wire") "#2563eb" else "#1e293b")
+                            .color(if (diagramTab == "wire") "#ffffff" else "#94a3b8")
+                            .border("1px solid #334155"),
+                    )
+                    Button(
                         text = "Angle & Bend Math",
                         onClick = { onTabChange("angle") },
                         modifier = Modifier
-                            .padding("6px 12px")
+                            .padding("6px 10px")
                             .borderRadius(8)
                             .background(if (diagramTab == "angle") "#2563eb" else "#1e293b")
                             .color(if (diagramTab == "angle") "#ffffff" else "#94a3b8")
@@ -606,13 +1289,15 @@ component fun HelpDiagramsPanel(
                 draw = (ctx, canvas) => {
                     if (diagramTab == "angle") {
                         drawAngleDiagram(ctx, params)
+                    } else if (diagramTab == "wire") {
+                        drawWireEntryDiagram(ctx, params)
                     } else {
                         drawCaliperDiagram(ctx, params, activeField)
                     }
                 },
             )
 
-            if (diagramTab != "angle") {
+            if (diagramTab == "caliper") {
                 Row(modifier = Modifier.fillMaxWidth(), spacing = 6, wrap = true) {
                     Button(
                         text = "Show All",

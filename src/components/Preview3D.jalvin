@@ -13,6 +13,7 @@ import src.models.LatchConfig.LatchParams
 import src.models.LatchConfig.GeneratedMesh
 import src.models.LatchConfig.computeHingeAngle
 import src.models.LatchConfig.computedForkTabThick
+import src.models.LatchConfig.computedWireYOffset
 
 val D2R: Double = 3.141592653589793 / 180.0
 
@@ -137,12 +138,33 @@ fun renderMesh3D(
         val hingeRad = computeHingeAngle(params) * D2R
         val isForked = params.holderStyle == "forked"
         val zWire = if (isForked) (3.4 + params.forkTotalThick * 0.5) else 4.8
+        val yWire = computedWireYOffset(params) * signY
 
-        val p0w = proj3D(0.0, 0.0, zWire, cx, cy, cz, cyw, syw, cp, sp, scale, w, h)
-        val p1w = proj3D(34.0, 0.0, zWire, cx, cy, cz, cyw, syw, cp, sp, scale, w, h)
         ctx.strokeStyle = "#f59e0b"
         ctx.lineWidth = 3.4
         ctx.setLineDash(listOf(6, 4))
+
+        if (params.loopDirection != "centered") {
+            val rLoop = Math.abs(yWire)
+            ctx.beginPath()
+            var li: Int = 0
+            while (li <= 12) {
+                val ang = (90.0 + 180.0 * li / 12.0) * D2R
+                val lxPt = rLoop * Math.cos(ang)
+                val lyPt = rLoop * Math.sin(ang)
+                val lp = proj3D(lxPt, lyPt, zWire, cx, cy, cz, cyw, syw, cp, sp, scale, w, h)
+                if (li == 0) {
+                    ctx.moveTo(lp[0], lp[1])
+                } else {
+                    ctx.lineTo(lp[0], lp[1])
+                }
+                li = li + 1
+            }
+            ctx.stroke()
+        }
+
+        val p0w = proj3D(0.0, yWire, zWire, cx, cy, cz, cyw, syw, cp, sp, scale, w, h)
+        val p1w = proj3D(34.0, yWire, zWire, cx, cy, cz, cyw, syw, cp, sp, scale, w, h)
         ctx.beginPath()
         ctx.moveTo(p0w[0], p0w[1])
         ctx.lineTo(p1w[0], p1w[1])
@@ -183,7 +205,9 @@ fun renderMesh3D(
 
         ctx.font = "700 11px system-ui, sans-serif"
         ctx.fillStyle = "#fbbf24"
-        ctx.fillText("Neck wire (0°)", p1w[0] - 32, p1w[1] - 8)
+        val offMm = Math.round(Math.abs(yWire) * 10.0) / 10.0
+        val wireLbl = if (params.loopDirection == "centered") "Neck wire (centered)" else "Neck wire (offset ${offMm}mm)"
+        ctx.fillText(wireLbl, p1w[0] - 42, p1w[1] - 8)
     }
 
     ctx.fillStyle = "#94a3b8"
@@ -198,10 +222,13 @@ component fun Preview3DPanel(
     mesh: GeneratedMesh,
     params: LatchParams,
 ) {
-    val yaw: Any = rememberMutableStateOf(-0.62)
-    val pitch: Any = rememberMutableStateOf(0.74)
+    val camState: Any = rememberMutableStateOf(listOf(-0.62, 0.74, "iso"))
     val zoom: Any = rememberMutableStateOf(1.0)
     val showOverlay: Any = rememberMutableStateOf(true)
+    val cam: Any = camState.value
+    val curYaw: Double = cam[0]
+    val curPitch: Double = cam[1]
+    val curPreset: String = cam[2]
 
     return Card(
         outlined = true,
@@ -213,45 +240,33 @@ component fun Preview3DPanel(
                 Row(spacing = 6, wrap = true) {
                     Button(
                         text = "3D Iso",
-                        onClick = {
-                            yaw.value = -0.62
-                            pitch.value = 0.74
-                        },
-                        modifier = Modifier.padding("4px 10px").borderRadius(6).background("#1e293b").color("#e2e8f0").border("1px solid #334155"),
+                        onClick = { camState.value = listOf(-0.62, 0.74, "iso") },
+                        modifier = Modifier.padding("4px 10px").borderRadius(6).background(if (curPreset == "iso") "#2563eb" else "#1e293b").color(if (curPreset == "iso") "#ffffff" else "#e2e8f0").border("1px solid #334155"),
                     )
                     Button(
                         text = "Top",
-                        onClick = {
-                            yaw.value = 0.0
-                            pitch.value = 1.56
-                        },
-                        modifier = Modifier.padding("4px 10px").borderRadius(6).background("#1e293b").color("#e2e8f0").border("1px solid #334155"),
+                        onClick = { camState.value = listOf(0.0, 1.56, "top") },
+                        modifier = Modifier.padding("4px 10px").borderRadius(6).background(if (curPreset == "top") "#2563eb" else "#1e293b").color(if (curPreset == "top") "#ffffff" else "#e2e8f0").border("1px solid #334155"),
                     )
                     Button(
                         text = "Z-Stack Side",
-                        onClick = {
-                            yaw.value = -0.18
-                            pitch.value = 0.22
-                        },
-                        modifier = Modifier.padding("4px 10px").borderRadius(6).background("#1e293b").color("#e2e8f0").border("1px solid #334155"),
+                        onClick = { camState.value = listOf(-0.18, 0.22, "zside") },
+                        modifier = Modifier.padding("4px 10px").borderRadius(6).background(if (curPreset == "zside") "#2563eb" else "#1e293b").color(if (curPreset == "zside") "#ffffff" else "#e2e8f0").border("1px solid #334155"),
                     )
                     Button(
                         text = "Ramp Side",
-                        onClick = {
-                            yaw.value = -2.25
-                            pitch.value = 0.28
-                        },
-                        modifier = Modifier.padding("4px 10px").borderRadius(6).background("#1e293b").color("#e2e8f0").border("1px solid #334155"),
+                        onClick = { camState.value = listOf(-2.25, 0.28, "ramp") },
+                        modifier = Modifier.padding("4px 10px").borderRadius(6).background(if (curPreset == "ramp") "#2563eb" else "#1e293b").color(if (curPreset == "ramp") "#ffffff" else "#e2e8f0").border("1px solid #334155"),
                     )
                     Button(
-                        text = "⟲",
-                        onClick = { yaw.value = yaw.value - 0.35 },
-                        modifier = Modifier.padding("4px 9px").borderRadius(6).background("#1e293b").color("#e2e8f0").border("1px solid #334155"),
+                        text = "-20°",
+                        onClick = { camState.value = listOf(curYaw - 0.35, curPitch, "custom") },
+                        modifier = Modifier.padding("4px 8px").borderRadius(6).background("#1e293b").color("#e2e8f0").border("1px solid #334155"),
                     )
                     Button(
-                        text = "⟳",
-                        onClick = { yaw.value = yaw.value + 0.35 },
-                        modifier = Modifier.padding("4px 9px").borderRadius(6).background("#1e293b").color("#e2e8f0").border("1px solid #334155"),
+                        text = "+20°",
+                        onClick = { camState.value = listOf(curYaw + 0.35, curPitch, "custom") },
+                        modifier = Modifier.padding("4px 8px").borderRadius(6).background("#1e293b").color("#e2e8f0").border("1px solid #334155"),
                     )
                     Button(
                         text = if (showOverlay.value) "Overlay: ON" else "Overlay: OFF",
@@ -266,7 +281,7 @@ component fun Preview3DPanel(
                 height = 340,
                 modifier = Modifier.fillMaxWidth().borderRadius(10).border("1px solid #1e293b"),
                 draw = (ctx, canvas) => {
-                    renderMesh3D(ctx, mesh, params, yaw.value, pitch.value, zoom.value, showOverlay.value)
+                    renderMesh3D(ctx, mesh, params, curYaw, curPitch, zoom.value, showOverlay.value)
                 },
             )
         }

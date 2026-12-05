@@ -10,6 +10,7 @@ import @jalvin/ui.Card
 import @jalvin/ui.Text
 import @jalvin/ui.Button
 import @jalvin/ui.Input
+import @jalvin/ui.Canvas
 import @jalvin/ui.Divider
 import @jalvin/ui.Modifier
 import @jalvin/ui.TextStyle
@@ -24,6 +25,11 @@ import src.services.StlGenerator.generateMeshForParams
 import src.services.StlGenerator.triggerStlDownload
 import src.components.HelpDiagrams.HelpDiagramsPanel
 import src.components.HelpDiagrams.HingeReferencePicker
+import src.components.HelpDiagrams.WireEntryPicker
+import src.components.HelpDiagrams.drawWireEntryInfoCanvas
+import src.components.HelpDiagrams.drawHingeInfoCanvas
+import src.components.HelpDiagrams.drawLatchMechInfoCanvas
+import src.components.HelpDiagrams.drawSideGuideInfoCanvas
 import src.components.Preview3D.Preview3DPanel
 
 fun injectAppStyles() {
@@ -72,6 +78,35 @@ fun injectAppStyles() {
                 canvas {
                     max-width: 100%;
                     height: auto !important;
+                }
+                .info-wrap {
+                    position: relative !important;
+                    display: inline-flex !important;
+                    align-items: center !important;
+                    width: 20px;
+                    height: 20px;
+                    flex-shrink: 0;
+                }
+                .info-pop {
+                    position: absolute !important;
+                    top: 100% !important;
+                    left: -14px !important;
+                    padding-top: 6px;
+                    z-index: 80 !important;
+                    width: 368px;
+                    max-width: 88vw;
+                    opacity: 0;
+                    visibility: hidden;
+                    pointer-events: none;
+                    transform: translateY(-4px);
+                    transition: opacity 0.14s ease, transform 0.14s ease, visibility 0.14s ease;
+                }
+                .info-wrap:hover .info-pop,
+                .info-pop.info-open {
+                    opacity: 1;
+                    visibility: visible;
+                    pointer-events: auto;
+                    transform: translateY(0);
                 }
             """
             doc.head.appendChild(styleEl)
@@ -138,12 +173,95 @@ component fun ToggleChip(
     )
 }
 
+component fun InfoDiagramBadge(
+    id: String,
+    title: String,
+    summary: String,
+    isPinned: Boolean,
+    onTogglePin: () -> Unit,
+    onDraw: (Any, Any) -> Unit,
+    canvasHeight: Int,
+    actionLabel: String,
+    onAction: () -> Unit,
+) {
+    val popClass = if (isPinned) "info-pop info-open" else "info-pop"
+    val showAction = actionLabel != ""
+    return Box(modifier = Modifier.className("info-wrap").width("20px").height("20px")) {
+        Button(
+            text = "i",
+            onClick = onTogglePin,
+            modifier = Modifier
+                .width("20px")
+                .height("20px")
+                .padding("0px")
+                .borderRadius(999)
+                .background(if (isPinned) "#2563eb" else "#1e293b")
+                .color(if (isPinned) "#ffffff" else "#93c5fd")
+                .border(if (isPinned) "1px solid #60a5fa" else "1px solid #475569")
+                .fontSize("11px")
+                .fontWeight("bold"),
+        )
+        Box(modifier = Modifier.className(popClass).position("absolute").top("100%").left("-14px").zIndex(80).width("368px")) {
+            Card(
+                outlined = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background("#0f172a")
+                    .border("1.5px solid #3b82f6")
+                    .borderRadius(12)
+                    .padding(12)
+                    .boxShadow("0 18px 40px rgba(2,6,23,0.82)"),
+            ) {
+                Column(modifier = Modifier.fillMaxWidth(), spacing = 8) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = "spaceBetween", verticalAlignment = "center") {
+                        Text(text = title, style = TextStyle.labelLarge, color = "#f8fafc")
+                        if (isPinned) {
+                            Button(
+                                text = "✕",
+                                onClick = onTogglePin,
+                                modifier = Modifier
+                                    .padding("2px 7px")
+                                    .borderRadius(6)
+                                    .background("#1e293b")
+                                    .color("#cbd5e1")
+                                    .border("1px solid #334155")
+                                    .fontSize("11px"),
+                            )
+                        }
+                    }
+                    Canvas(
+                        width = 340,
+                        height = canvasHeight,
+                        modifier = Modifier.fillMaxWidth().borderRadius(8).border("1px solid #1e293b"),
+                        draw = onDraw,
+                    )
+                    Text(text = summary, style = TextStyle.bodySmall, color = "#cbd5e1")
+                    if (showAction) {
+                        Button(
+                            text = actionLabel,
+                            onClick = onAction,
+                            modifier = Modifier
+                                .padding("5px 10px")
+                                .borderRadius(7)
+                                .background("#1e3a8a")
+                                .color("#dbeafe")
+                                .border("1px solid #3b82f6")
+                                .fontSize("11px"),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 component fun HarmonicaLatchApp() {
     injectAppStyles()
 
     val paramsState: Any = rememberMutableStateOf(presetForkedClevis())
     val activeField: Any = rememberMutableStateOf("")
     val diagramTab: Any = rememberMutableStateOf("caliper")
+    val pinnedInfo: Any = rememberMutableStateOf("")
     val downloadMsg: Any = rememberMutableStateOf("")
 
     val p: LatchParams = paramsState.value
@@ -233,18 +351,44 @@ component fun HarmonicaLatchApp() {
                         // Holder & Mechanism Selectors
                         Card(
                             outlined = true,
-                            modifier = Modifier.fillMaxWidth().background("#111827").border("1px solid #1f2937").borderRadius(14).padding(16),
+                            modifier = Modifier.fillMaxWidth().background("#111827").border("1px solid #1f2937").borderRadius(14).padding(16).overflow("visible"),
                         ) {
                             Column(modifier = Modifier.fillMaxWidth(), spacing = 12) {
                                 Text(text = "1. Holder Type & Latch Style", style = TextStyle.titleMedium, color = "#f8fafc")
 
-                                Text(text = "Hinge Construction (click the one that matches your holder)", style = TextStyle.labelMedium, color = "#94a3b8")
+                                Row(spacing = 6, verticalAlignment = "center") {
+                                    Text(text = "Hinge Construction (click the one that matches your holder)", style = TextStyle.labelMedium, color = "#94a3b8")
+                                    InfoDiagramBadge(
+                                        id = "hinge",
+                                        title = "Forked Clevis vs. Single Flat Bar",
+                                        summary = "Look down at the bolt from above. If two flat metal tabs sandwich the wire and join at a rivet, pick Forked Clevis. If the wire sits outside a single bar, pick Single Flat Bar.",
+                                        isPinned = pinnedInfo.value == "hinge",
+                                        onTogglePin = { pinnedInfo.value = if (pinnedInfo.value == "hinge") "" else "hinge" },
+                                        onDraw = (ctx, c) => { drawHingeInfoCanvas(ctx, p.holderStyle) },
+                                        canvasHeight = 148,
+                                        actionLabel = "",
+                                        onAction = {},
+                                    )
+                                }
                                 HingeReferencePicker(
                                     selectedStyle = p.holderStyle,
                                     onSelect = { style -> updateParams(updateParamField(p, "holderStyle", style, 0.0)) },
                                 )
 
-                                Text(text = "3D-Printed Latch Mechanism (both 100% printed, zero metal hardware)", style = TextStyle.labelMedium, color = "#94a3b8")
+                                Row(spacing = 6, verticalAlignment = "center") {
+                                    Text(text = "3D-Printed Latch Mechanism (both 100% printed, zero metal hardware)", style = TextStyle.labelMedium, color = "#94a3b8")
+                                    InfoDiagramBadge(
+                                        id = "mech",
+                                        title = "Auto-Latch vs. Flip-Gate Lock",
+                                        summary = "Auto-Latch snaps the arm in automatically with a thick built-in PLA flex arm. Flip-Gate has zero flexing parts — flip the solid 6 mm gate closed by hand for maximum durability.",
+                                        isPinned = pinnedInfo.value == "mech",
+                                        onTogglePin = { pinnedInfo.value = if (pinnedInfo.value == "mech") "" else "mech" },
+                                        onDraw = (ctx, c) => { drawLatchMechInfoCanvas(ctx, p.latchStyle) },
+                                        canvasHeight = 152,
+                                        actionLabel = "",
+                                        onAction = {},
+                                    )
+                                }
                                 Row(spacing = 8, wrap = true) {
                                     ToggleChip(
                                         label = "Auto-Latch (1-Piece Flex Arm)",
@@ -263,7 +407,20 @@ component fun HarmonicaLatchApp() {
                                     color = "#94a3b8",
                                 )
 
-                                Text(text = "Side (while wearing holder)", style = TextStyle.labelMedium, color = "#94a3b8")
+                                Row(spacing = 6, verticalAlignment = "center") {
+                                    Text(text = "Side (while wearing holder)", style = TextStyle.labelMedium, color = "#94a3b8")
+                                    InfoDiagramBadge(
+                                        id = "side",
+                                        title = "Which Side of the Holder?",
+                                        summary = "Picture wearing the holder on your chest: Right Side is near your right hand, Left Side is near your left hand. You can print both sides using the Mirror button above.",
+                                        isPinned = pinnedInfo.value == "side",
+                                        onTogglePin = { pinnedInfo.value = if (pinnedInfo.value == "side") "" else "side" },
+                                        onDraw = (ctx, c) => { drawSideGuideInfoCanvas(ctx, p.side) },
+                                        canvasHeight = 148,
+                                        actionLabel = "",
+                                        onAction = {},
+                                    )
+                                }
                                 Row(spacing = 8) {
                                     ToggleChip(
                                         label = "Right Side",
@@ -276,6 +433,33 @@ component fun HarmonicaLatchApp() {
                                         onClick = { updateParams(updateParamField(p, "side", "left", 0.0)) },
                                     )
                                 }
+
+                                Row(spacing = 6, verticalAlignment = "center") {
+                                    Text(text = "Neck Wire Entry at Bolt (hover or click i for guide)", style = TextStyle.labelMedium, color = "#94a3b8")
+                                    InfoDiagramBadge(
+                                        id = "wire",
+                                        title = "How Does Your Neck Wire Meet the Bolt?",
+                                        summary = "Always defined relative to the harmonica arm, so it mirrors automatically between Right and Left sides (Download Mirror keeps 'Toward Arm' pointing toward the arm on both sides). Only switch it for the opposite side if your holder's wire loops were bent asymmetrically.",
+                                        isPinned = pinnedInfo.value == "wire",
+                                        onTogglePin = { pinnedInfo.value = if (pinnedInfo.value == "wire") "" else "wire" },
+                                        onDraw = (ctx, c) => { drawWireEntryInfoCanvas(ctx, p.loopDirection) },
+                                        canvasHeight = 152,
+                                        actionLabel = "Open full Wire Entry Guide →",
+                                        onAction = {
+                                            diagramTab.value = "wire"
+                                            pinnedInfo.value = ""
+                                        },
+                                    )
+                                }
+                                WireEntryPicker(
+                                    selectedMode = p.loopDirection,
+                                    onSelect = { mode -> updateParams(updateParamField(p, "loopDirection", mode, 0.0)) },
+                                )
+                                Text(
+                                    text = "Relative to the harmonica arm — mirrors automatically between Right & Left sides (keep the same setting for both unless one wire loop is bent backwards).",
+                                    style = TextStyle.bodySmall,
+                                    color = "#94a3b8",
+                                )
                             }
                         }
 
@@ -299,7 +483,7 @@ component fun HarmonicaLatchApp() {
                                 Row(modifier = Modifier.fillMaxWidth(), spacing = 10, wrap = true) {
                                     ParamField(
                                         badge = "A", badgeColor = "#fbbf24",
-                                        label = "Bolt Diameter", hint = "Bare thread OD (e.g. 4.0 or 5.0)",
+                                        label = "Bolt Diameter", hint = "Outer dia across bare bolt threads (NOT wingnut)",
                                         value = p.boltDia,
                                         onChange = { v -> updateParams(updateParamField(p, "boltDia", "", v)) },
                                         onHighlight = { diagramTab.value = "caliper"; activeField.value = "A" },
@@ -321,7 +505,7 @@ component fun HarmonicaLatchApp() {
                                     if (p.holderStyle == "forked") {
                                         ParamField(
                                             badge = "D", badgeColor = "#f472b6",
-                                            label = "Fork Outer Width", hint = "Outer-to-outer across both tabs",
+                                            label = "Fork Outer Width", hint = "Total outer thickness across BOTH parallel metal fork tabs (skip bolt head & wingnut)",
                                             value = p.forkTotalThick,
                                             onChange = { v -> updateParams(updateParamField(p, "forkTotalThick", "", v)) },
                                             onHighlight = { diagramTab.value = "caliper"; activeField.value = "D" },

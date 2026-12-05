@@ -11,6 +11,7 @@ data class LatchParams(
     val forkTotalThick: Double = 8.4,        // D: outer-to-outer fork width (mm, Forked Clevis only)
     val overallAcuteAngle: Double = 71.0,    // Overall acute angle where neck loop & arm lines meet (deg)
     val wireBendAngle: Double = 54.0,        // Neck wire bend angle near hinge (deg)
+    val loopDirection: String = "toward_arm", // "toward_arm" | "centered" | "away_from_arm"
 )
 
 data class MeshStats(
@@ -45,6 +46,13 @@ fun computedForkTabThick(p: LatchParams): Double {
     return raw
 }
 
+fun computedWireYOffset(p: LatchParams): Double {
+    val mag = (p.boltDia + p.wireDia) * 0.48
+    if (p.loopDirection == "toward_arm") { return mag }
+    if (p.loopDirection == "away_from_arm") { return -mag }
+    return 0.0
+}
+
 fun presetSingleBar(): LatchParams {
     return LatchParams(
         holderStyle = "single",
@@ -56,6 +64,7 @@ fun presetSingleBar(): LatchParams {
         forkTotalThick = 8.2,
         overallAcuteAngle = 71.0,
         wireBendAngle = 44.0,
+        loopDirection = "toward_arm",
     )
 }
 
@@ -70,6 +79,7 @@ fun presetForkedClevis(): LatchParams {
         forkTotalThick = 8.4,
         overallAcuteAngle = 71.0,
         wireBendAngle = 54.0,
+        loopDirection = "toward_arm",
     )
 }
 
@@ -77,9 +87,10 @@ fun buildStlFilename(p: LatchParams): String {
     val styleTag = if (p.latchStyle == "flip_gate") "FlipGate" else "AutoLatch"
     val holderTag = if (p.holderStyle == "forked") "Forked" else "SingleBar"
     val sideTag = if (p.side == "left") "Left" else "Right"
+    val loopTag = if (p.loopDirection == "centered") "_Centered" else if (p.loopDirection == "away_from_arm") "_RevOffset" else ""
     val deg = Math.round(computeHingeAngle(p))
     val boltTag = "M" + Math.round(p.boltDia)
-    return "Harmonica_${styleTag}_${holderTag}_${deg}deg_${sideTag}_${boltTag}.stl"
+    return "Harmonica_${styleTag}_${holderTag}_${deg}deg_${sideTag}_${boltTag}${loopTag}.stl"
 }
 
 // Explicit field updater (works around Jalvin data-class copy() dropping named-arg labels)
@@ -93,8 +104,9 @@ fun updateParamField(p: LatchParams, key: String, sVal: String, nVal: Double): L
     val forkTotalThick = if (key == "forkTotalThick") nVal else p.forkTotalThick
     val overallAcuteAngle = if (key == "overallAcuteAngle") nVal else p.overallAcuteAngle
     val wireBendAngle = if (key == "wireBendAngle") nVal else p.wireBendAngle
+    val loopDirection = if (key == "loopDirection") sVal else p.loopDirection
     return LatchParams(
         holderStyle, latchStyle, side, boltDia, wireDia,
-        armHeight, forkTotalThick, overallAcuteAngle, wireBendAngle
+        armHeight, forkTotalThick, overallAcuteAngle, wireBendAngle, loopDirection
     )
 }
